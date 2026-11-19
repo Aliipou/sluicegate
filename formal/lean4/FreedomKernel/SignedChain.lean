@@ -6,11 +6,19 @@
 -- (Chain.walk with `sigOk` instantiated by `Ed25519.Verify`), NOT about the Rust
 -- code in authgate-kernel/src/tcb/dag.rs. The Lean-to-Rust step is admitted.
 -- It is also only relative to the axiom `ed25519_euf_cma` and carries that
--- axiom's hypotheses (`¬SmallOrder`, `¬Compromised`) on every key in the walked
--- chain; the code enforces neither (see Ed25519.lean). The message encoding
--- `enc` is a free parameter: nothing here proves it injective or
--- domain-separated, and `Signed` says only that the key holder signed those
--- bytes, not that the bytes mean what the abstract chain says.
+-- axiom's hypotheses on every key in the walked chain:
+--   * `¬SmallOrder pk`: corresponds to a Rust check that EXISTS on branch
+--     t3-verify-strict (verify_strict at all 4 TCB sites; tests
+--     tcb::dag::tests::root_small_order_key_rejected,
+--     delegated_small_order_issuer_key_rejected and the engine/consent
+--     equivalents; mutating to plain `verify` fails 8 tests). That is TESTED,
+--     NOT PROVED: the Lean-to-Rust link is admitted.
+--   * `¬Compromised pk`: remains a pure assumption (key custody).
+-- The message encoding `enc` is a free parameter. The main theorem does not
+-- need it injective (its conclusion is about the bytes `enc t`); the corollary
+-- `signed_token_unique` adds an injectivity hypothesis on `enc` explicitly. No concrete
+-- encoding is modelled, so injectivity and domain separation across the three
+-- signed grammars (see Ed25519.lean item 5) are NOT proved here.
 import Chain
 import Ed25519
 
@@ -167,6 +175,12 @@ theorem signed_chain_implies_abstract_chain
         rw [List.map_take]
       rw [this]; exact List.mem_map_of_mem _ ht)
   exact ed25519_euf_cma t.pk (enc t) t.sig (hkeys t ht).1 (hkeys t ht).2 hs
+
+/-- With an explicitly assumed injective encoding, a signed message pins down
+    the token: any token encoding to the same bytes as a walked token IS it.
+    `hinj` is a HYPOTHESIS, not something this development proves. -/
+theorem signed_token_unique (enc : Tok → Msg) (hinj : ∀ a b, enc a = enc b → a = b)
+    (t t' : Tok) (h : enc t' = enc t) : t' = t := hinj _ _ h
 
 -- Expected: depends on [FreedomKernel.Ed25519.ed25519_euf_cma] (plus Lean's own).
 #print axioms signed_chain_implies_abstract_chain
