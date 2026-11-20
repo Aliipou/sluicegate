@@ -12,7 +12,7 @@ got=$(grep -cE '^(Closed under the global context|Axioms:)' "$out")
 if [ "$want" != "$got" ]; then
   echo "FAIL: expected $want Print Assumptions outputs, saw $got" >&2; exit 1
 fi
-bad=$(awk '/^Axioms:/{in_ax=1; next} /^[A-Za-z_]/{ if(in_ax){ n=$1; if(n!="sig_ok_spec" && n!="sig_ok_pred" && n!="sig_ok") print n } }' "$out" | sort -u)
+bad=$(awk '/^Closed under the global context/{in_ax=0; next} /^Axioms:/{in_ax=1; next} /^[A-Za-z_]/{ if(in_ax){ n=$1; if(n!="sig_ok_spec" && n!="sig_ok_pred" && n!="sig_ok") print n } }' "$out" | sort -u)
 if [ -n "$bad" ]; then
   echo "FAIL: unexpected assumption(s): $bad" >&2; exit 1
 fi
