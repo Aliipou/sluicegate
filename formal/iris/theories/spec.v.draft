@@ -1,0 +1,63 @@
+(** Specification of [verify] (mirrors formal/lean4 Chain.lean walk/walk_sound). *)
+From iris.heap_lang Require Import lang proofmode notation.
+From SluiceIris Require Import Axioms model.
+
+Record node := Node {
+  n_ep : Z; n_rt : Z; n_rs : Z; n_isroot : bool; n_tok : val }.
+
+Definition node_val (n : node) : val :=
+  (#(n_ep n), (#(n_rt n), (#(n_rs n), (#(n_isroot n), n_tok n))))%V.
+
+Fixpoint chain_val (l : list node) : val :=
+  match l with
+  | [] => NONEV
+  | n :: r => SOMEV (node_val n, chain_val r)
+  end.
+
+(** Rights attenuation c <= p, as bits (Lean NoExcess: c &&& ~~~p = 0). *)
+Definition subset_bits (c p : Z) : Prop :=
+  forall i, 0 <= i -> Z.testbit c i = true -> Z.testbit p i = true.
+
+(** Executable mirror of the HeapLang code. *)
+Fixpoint walk_b (m d : Z) (l : list node) : bool :=
+  match l with
+  | [] => false
+  | n :: rest =>
+    if bool_decide (MAX_DEPTH < d) then false
+    else if bool_decide (n_ep n < m) then false
+    else if negb (sig_ok_pred (n_tok n)) then false
+    else if n_isroot n then true
+    else match rest with
+      | [] => false
+      | p :: _ =>
+        if negb (bool_decide (n_rs n = n_rs p)) then false
+        else if negb (bool_decide (Z.land (n_rt n) (n_rt p) = n_rt n)) then false
+        else walk_b m (d + 1) rest
+    end
+  end.
+
+Lemma verify_spec `{!heapGS_gen hlc Σ} (m d : Z) (l : list node) :
+  {{{ True }}} verify #m #d (chain_val l) {{{ RET #(walk_b m d l); True }}}.
+Proof.
+  iIntros (Φ) "_ HΦ".
+  iInduction l as [|n rest] "IH" forall (d Φ); rewrite /verify;
+    wp_pures; simpl.
+  - by iApply "HΦ".
+  - destruct n as [ep rt rs ir tok]; rewrite /node_val /n_epoch /n_rights /n_res /n_root /n_sig; simpl.
+    wp_pures.
+    case_bool_decide as Hd; wp_pures.
+    { by iApply "HΦ". }
+    case_bool_decide as He; wp_pures.
+    { by iApply "HΦ". }
+    wp_apply sig_ok_spec; [done|]. iIntros "_".
+    destruct (sig_ok_pred tok); wp_pures; simpl.
+    2:{ by iApply "HΦ". }
+    destruct ir; wp_pures.
+    { by iApply "HΦ". }
+    destruct rest as [|p rest'].
+    { wp_pures. by iApply "HΦ". }
+    destruct p as [ep' rt' rs' ir' tok']; rewrite /node_val; simpl.
+    wp_pures.
+    case_bool_decide as Hr; wp_pures; simpl.
+    all: admit.
+Admitted.
