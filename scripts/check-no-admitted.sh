@@ -12,14 +12,14 @@ ROOT=formal/iris
 ESC='\b(Admitted|admit|give_up|Abort|Unset[[:space:]]+Guard|Unset[[:space:]]+Universe[[:space:]]+Checking|Unset[[:space:]]+Positivity)\b'
 DECL='^[[:space:]]*(#\[[^]]*\][[:space:]]*)*((Local|Global|Polymorphic|Monomorphic|Private)[[:space:]]+)*(Axioms?|Parameters?|Hypothes[ie]s|Variables?|Conjecture)\b'
 
-if grep -rnE "$ESC" --include='*.v' --include='*.draft' "$ROOT"; then
+if grep -rnE --exclude-dir=_build "$ESC" --include='*.v' --include='*.draft' "$ROOT"; then
   echo "FAIL: proof escape hatch found in $ROOT" >&2; exit 1
 fi
-if grep -rnE "$DECL" --include='*.v' --include='*.draft' "$ROOT" | grep -v "^$ROOT/theories/Axioms.v:"; then
+if grep -rnE --exclude-dir=_build "$DECL" --include='*.v' --include='*.draft' "$ROOT" | grep -v "^$ROOT/theories/Axioms.v:"; then
   echo "FAIL: Axiom/Parameter/Variable outside Axioms.v" >&2; exit 1
 fi
 # `Context` is allowed ONLY as the standard Iris typeclass binder; anything else could hide an assumption.
-if grep -rnE '^[[:space:]]*(#\[[^]]*\][[:space:]]*)*((Local|Global)[[:space:]]+)*Contexts?\b' --include='*.v' --include='*.draft' "$ROOT"    | grep -vE 'Context[[:space:]]+`\{!heapGS_gen hlc Σ\}\.[[:space:]]*$'; then
+if grep -rnE --exclude-dir=_build '^[[:space:]]*(#\[[^]]*\][[:space:]]*)*((Local|Global)[[:space:]]+)*Contexts?\b' --include='*.v' --include='*.draft' "$ROOT"    | grep -vE 'Context[[:space:]]+`\{!heapGS_gen hlc Σ\}\.[[:space:]]*$'; then
   echo "FAIL: Context other than the standard heapGS binder" >&2; exit 1
 fi
 AX="$ROOT/theories/Axioms.v"
