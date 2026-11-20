@@ -30,7 +30,7 @@ Definition verify : val :=
         | SOME "pc" =>
             let: "p" := Fst "pc" in
             if: n_res "n" ≠ n_res "p" then #false
-            else if: (n_rights "n" `land` n_rights "p") ≠ n_rights "n" then #false
+            else if: (BinOp AndOp (n_rights "n") (n_rights "p")) ≠ n_rights "n" then #false
             else "walk" "m" ("d" + #1) "rest"
         end
     end.
