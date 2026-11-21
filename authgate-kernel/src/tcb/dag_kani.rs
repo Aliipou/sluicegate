@@ -98,3 +98,41 @@ fn real_validate_chain_ok_reachable() {
         kani::cover!(h == 1, "1-hop accepted");
     }
 }
+
+// ---- Diagnostic harnesses (isolate which stub-dependent assertion of the full harness fails) ----
+
+/// One root node: if validate_chain accepts, the root-signature relation must hold for that node.
+#[kani::proof]
+#[kani::unwind(34)]
+fn diag_root_leaf_sig() {
+    let rk: u8 = kani::any();
+    let root = VerifyingKey(b32(rk));
+    let mut p = any_proof();
+    p.issuer = IssuerRef::Root;
+    let all = [p];
+    let min_epoch: u64 = kani::any();
+    if validate_chain(&all[0], &all, &root, min_epoch).is_ok() {
+        assert!(sig_valid(&root, &Signature(all[0].signature)));
+    }
+}
+
+/// Leaf delegated to a root parent (bundle of 2): on accept, the leaf's own signature relation and the
+/// issuer binding to SOME bundle proof it names must hold.
+#[kani::proof]
+#[kani::unwind(34)]
+fn diag_one_hop_sig_and_binding() {
+    let rk: u8 = kani::any();
+    let root = VerifyingKey(b32(rk));
+    let par: u8 = kani::any();
+    let mut leaf = any_proof();
+    leaf.issuer = IssuerRef::Delegated { parent_hash: b32(par) };
+    let mut parent = any_proof();
+    parent.issuer = IssuerRef::Root;
+    let all = [leaf, parent];
+    let min_epoch: u64 = kani::any();
+    if validate_chain(&all[0], &all, &root, min_epoch).is_ok() {
+        assert!(sig_valid(&VerifyingKey(all[0].issuer_pubkey), &Signature(all[0].signature)));
+        let named = all.iter().any(|p| p.proof_hash == b32(par) && all[0].issuer_pubkey == p.subject_id);
+        assert!(named);
+    }
+}

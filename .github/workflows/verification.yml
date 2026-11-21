@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [real_validate_chain_ok_reachable, real_validate_chain_ok_implies_valid_path]
+        harness: [real_validate_chain_ok_reachable, real_validate_chain_ok_implies_valid_path, diag_root_leaf_sig, diag_one_hop_sig_and_binding]
     steps:
       - uses: actions/checkout@v4
       - name: Install Kani 0.67.0
@@ -32,7 +32,7 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v cargo kani --no-default-features --harness ${{ matrix.harness }} \
-            --solver cadical --default-unwind 34 -Z concrete-playback --concrete-playback=print 2>&1 | tee kani.log
+            --solver cadical --default-unwind 34 2>&1 | tee kani.log
       - name: Summary
         if: always()
         working-directory: authgate-kernel
