@@ -27,6 +27,21 @@ use sha2::{Digest, Sha256};
 use crate::tcb::kani_crypto::{Signature, VerifyingKey, Verifier, Digest, Sha256};
 use crate::tcb::types::{CapabilityProof, IssuerRef};
 
+/// Does `p.proof_hash` equal the hash of `p`'s content? Every producer computes it as
+/// SHA-256(canonical bytes) with `proof_hash` zeroed at that moment, so we recompute exactly that.
+#[cfg(not(kani))]
+fn content_hash_matches(p: &CapabilityProof) -> bool {
+    let mut zeroed = p.clone();
+    zeroed.proof_hash = [0u8; 32];
+    let h: [u8; 32] = Sha256::digest(zeroed.to_canonical_bytes()).into();
+    h == p.proof_hash
+}
+// cfg(kani) only: treated as always true (an over-approximation: the real check only rejects more).
+#[cfg(kani)]
+fn content_hash_matches(_p: &CapabilityProof) -> bool {
+    true
+}
+
 /// The bytes a node's signature covers. A plain forwarding call in every non-Kani build; Kani
 /// replaces it with an empty message (the stubbed verifier ignores message contents).
 #[cfg(not(kani))]
@@ -95,9 +110,13 @@ pub fn validate_chain(
                     .verify(&msg, &sig)
                     .map_err(|_| "intermediate signature verification failed")?;
 
+                // The parent is the first bundle proof whose STORED id matches AND whose content really
+                // hashes to that id. `proof_hash` is an attacker-supplied field; without recomputing it a
+                // validly signed but different proof could be relabelled to stand in for the parent the
+                // child's signature committed to (the signature covers `parent_hash`, not its content).
                 let parent = all_proofs
                     .iter()
-                    .find(|p| p.proof_hash == *parent_hash)
+                    .find(|p| p.proof_hash == *parent_hash && content_hash_matches(p))
                     .ok_or("parent proof not found in bundle")?;
 
                 // Resource propagation: a delegator may only grant caps for the
@@ -291,5 +310,62 @@ mod tests {
         let child = make_delegated_proof(&delegator_sk, &parent, actor, RESOURCE, RIGHT_READ, u64::MAX, 1);
         let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, MIN_EPOCH);
         assert!(result.is_ok());
+    }
+
+    /// Relabelling attack: the child's signature commits to `parent_hash` = H(p1). An attacker who
+    /// supplies a DIFFERENT validly root-signed proof p2 (same delegator, more rights) with its stored
+    /// `proof_hash` overwritten to p1's hash must NOT be accepted as the parent.
+    #[test]
+    fn relabelled_proof_cannot_stand_in_for_the_committed_parent() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let root_vk = root_sk.verifying_key();
+        let delegator_sk = SigningKey::generate(&mut OsRng);
+        let actor = [0x01; 32];
+        let p1 = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
+        let mut p2 = make_root_proof(
+            &root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, u64::MAX, 1,
+        );
+        let child = make_delegated_proof(&delegator_sk, &p1, actor, RESOURCE, RIGHT_READ, u64::MAX, 1);
+        // sanity: honest bundle is accepted
+        assert!(validate_chain(&child, &[p1.clone(), child.clone()], &root_vk, MIN_EPOCH).is_ok());
+        // relabelled p2 under p1's id: content hash no longer matches its stored id
+        p2.proof_hash = p1.proof_hash;
+        assert_eq!(
+            validate_chain(&child, &[p2.clone(), child.clone()], &root_vk, MIN_EPOCH),
+            Err("parent proof not found in bundle")
+        );
+    }
+
+    /// A forged duplicate carrying the parent's id must not SHADOW the genuine parent that follows it.
+    #[test]
+    fn forged_duplicate_id_does_not_shadow_the_genuine_parent() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let root_vk = root_sk.verifying_key();
+        let delegator_sk = SigningKey::generate(&mut OsRng);
+        let actor = [0x01; 32];
+        let p1 = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
+        // Weaker than the child (rights 0): if it were selected first it would make the chain FAIL
+        // (attenuation), i.e. a DoS by shadowing. It must be skipped in favour of the real p1.
+        let mut forged = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, 0, u64::MAX, 1);
+        let child = make_delegated_proof(&delegator_sk, &p1, actor, RESOURCE, RIGHT_READ, u64::MAX, 1);
+        forged.proof_hash = p1.proof_hash;
+        assert!(validate_chain(&child, &[forged, p1, child.clone()], &root_vk, MIN_EPOCH).is_ok());
+    }
+
+    /// A proof whose own content was tampered after hashing (stored id kept) is not a valid parent.
+    #[test]
+    fn tampered_parent_content_is_not_found() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let root_vk = root_sk.verifying_key();
+        let delegator_sk = SigningKey::generate(&mut OsRng);
+        let actor = [0x01; 32];
+        let p1 = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
+        let child = make_delegated_proof(&delegator_sk, &p1, actor, RESOURCE, RIGHT_READ, u64::MAX, 1);
+        let mut tampered = p1.clone();
+        tampered.rights = RIGHT_READ | RIGHT_WRITE; // stored proof_hash left unchanged
+        assert_eq!(
+            validate_chain(&child, &[tampered, child.clone()], &root_vk, MIN_EPOCH),
+            Err("parent proof not found in bundle")
+        );
     }
 }

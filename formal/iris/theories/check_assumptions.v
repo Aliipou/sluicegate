@@ -23,3 +23,6 @@ Print Assumptions no_excess_u64.
 (* consistency of the sig_ok specification: proven for concrete oracles, no Axioms.v dependency *)
 Print Assumptions sig_ok_true_spec.
 Print Assumptions sig_ok_false_spec.
+Print Assumptions find_node_ok.
+Print Assumptions walk_h_rejects_relabelled_parent.
+Print Assumptions walk_h_forged_duplicate_does_not_shadow.

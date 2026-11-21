@@ -15,11 +15,11 @@ From SluiceIris Require Import Axioms model model_bundle spec.
 
 Record bnode := BNode {
   bn_id : Z; bn_subj : Z; bn_ep : Z; bn_rt : Z; bn_rs : Z; bn_isroot : bool;
-  bn_par : Z; bn_ik : Z; bn_tok : val }.
+  bn_par : Z; bn_ik : Z; bn_tok : val; bn_hc : bool }.
 
 Definition bnode_val (n : bnode) : val :=
   (#(bn_id n), (#(bn_subj n), (#(bn_ep n), (#(bn_rt n), (#(bn_rs n), (#(bn_isroot n),
-    (#(bn_par n), (#(bn_ik n), bn_tok n))))))))%V.
+    (#(bn_par n), (#(bn_ik n), (bn_tok n, #(bn_hc n))))))))))%V.
 
 Fixpoint bundle_val (l : list bnode) : val :=
   match l with
@@ -31,7 +31,7 @@ Fixpoint bundle_val (l : list bnode) : val :=
 Fixpoint find_node (id : Z) (l : list bnode) : option bnode :=
   match l with
   | [] => None
-  | n :: r => if bool_decide (bn_id n = id) then Some n else find_node id r
+  | n :: r => if bool_decide (bn_id n = id) && bn_hc n then Some n else find_node id r
   end.
 
 Definition opt_val (o : option bnode) : val :=
@@ -70,13 +70,19 @@ Inductive acc (rk : val) (H : Z -> Z) (m : Z) (all : list bnode) : nat -> bnode 
       find_node (bn_par n) all = Some p -> bn_rs n = bn_rs p -> H (bn_ik n) = bn_subj p ->
       subset_bits (bn_rt n) (bn_rt p) -> acc rk H m all k p r -> acc rk H m all (S k) n r.
 
-Lemma find_node_in id l p : find_node id l = Some p -> p ∈ l.
+(** A found parent is in the bundle, has the requested id, and its stored id matches its content. *)
+Lemma find_node_ok id l p : find_node id l = Some p -> p ∈ l /\ bn_id p = id /\ bn_hc p = true.
 Proof.
   induction l as [|n l IH]; simpl; [done|].
-  case_bool_decide as Hid.
-  - intros [= <-]. left.
-  - intros Hf. right. by apply IH.
+  destruct (bool_decide (bn_id n = id)) eqn:Hid; simpl.
+  - destruct (bn_hc n) eqn:Hhc; simpl.
+    + intros [= <-]. apply bool_decide_eq_true_1 in Hid. split; [left|done].
+    + intros Hf. destruct (IH Hf) as (H1 & H2 & H3). split; [right; exact H1|done].
+  - intros Hf. destruct (IH Hf) as (H1 & H2 & H3). split; [right; exact H1|done].
 Qed.
+
+Lemma find_node_in id l p : find_node id l = Some p -> p ∈ l.
+Proof. intros H. exact (proj1 (find_node_ok _ _ _ H)). Qed.
 
 Lemma walk_h_sound f rk H m all n :
   walk_h f rk H m all n = true -> exists k r, (k < f)%nat /\ acc rk H m all k n r.
@@ -129,12 +135,16 @@ Proof.
   iIntros (Φ) "_ HΦ".
   iInduction l as [|n rest] "IH" forall (Φ).
   - rewrite /find_id. wp_pures. by iApply "HΦ".
-  - destruct n as [i su ep rt rs ir par ik tok].
-    rewrite /find_id /b_id /=. wp_pures.
+  - destruct n as [i su ep rt rs ir par ik tok hc].
+    rewrite /find_id /b_id /b_hc /=. wp_pures.
     rewrite bd_Z. simpl.
-    case_bool_decide as Hi.
-    + wp_pures. by iApply "HΦ".
-    + wp_pure (If _ _ _). wp_pure (Snd _).
+    destruct (bool_decide (i = id)) eqn:Hi.
+    + wp_pure (If _ _ _). wp_pures.
+      destruct hc.
+      * wp_pure (If _ _ _). wp_pures. simpl. by iApply "HΦ".
+      * wp_pure (If _ _ _). wp_pure (Snd _). simpl.
+        iApply ("IH" $! Φ with "[HΦ]"). iNext. iExact "HΦ".
+    + wp_pure (If _ _ _). wp_pure (If _ _ _). wp_pure (Snd _). simpl.
       iApply ("IH" $! Φ with "[HΦ]"). iNext. iExact "HΦ".
 Qed.
 
@@ -150,7 +160,7 @@ Proof.
     case_bool_decide as Hd; wp_pures.
     + by iApply "HΦ".
     + exfalso. assert (Hd' : (d <= 16)%Z) by (unfold MAX_DEPTH in Hd; lia). lia.
-  - destruct n as [i su ep rt rs ir par ik tok].
+  - destruct n as [i su ep rt rs ir par ik tok hc].
     rewrite /verify_b /bnode_val /b_epoch /b_ikey /b_sig /b_root /b_parent /b_res /b_subj /b_rights /=.
     wp_pures.
     destruct (bool_decide (MAX_DEPTH < d)%Z) eqn:Hd0; wp_pures.
@@ -172,7 +182,7 @@ Proof.
       wp_apply (find_spec with "[//]"). iIntros "_".
       destruct (find_node par all) as [p|] eqn:Hfn; simpl.
       2:{ wp_pures. by iApply "HΦ". }
-      destruct p as [i' su' ep' rt' rs' ir' par' ik' tok']. rewrite /bnode_val /=.
+      destruct p as [i' su' ep' rt' rs' ir' par' ik' tok' hc']. rewrite /bnode_val /=.
       wp_pures.
       rewrite bd_Z.
       destruct (bool_decide (rs = rs')) eqn:Hr; wp_pures; simpl.
@@ -193,7 +203,7 @@ Proof.
       { assert (E1 : Z.of_nat (S f') = (17 - d)%Z) by (rewrite Hf; apply Z2Nat.id; lia).
         assert (E2 : (17 - (d + 1))%Z = Z.of_nat f') by lia.
         rewrite E2 Nat2Z.id. done. }
-      iApply ("IH" $! ((d + 1)%Z) (BNode i' su' ep' rt' rs' ir' par' ik' tok') Hfuel Φ with "[HΦ]").
+      iApply ("IH" $! ((d + 1)%Z) (BNode i' su' ep' rt' rs' ir' par' ik' tok' hc') Hfuel Φ with "[HΦ]").
       iNext. iExact "HΦ".
 Qed.
 
@@ -225,7 +235,7 @@ End iris.
 
 (** Constructor (hash H is the identity in these examples): tk token id subject epoch rights resource isroot parent issuer_key. *)
 Definition tk (t : val) (i su ep rt rs : Z) (ir : bool) (par ik : Z) : bnode :=
-  BNode i su ep rt rs ir par ik t.
+  BNode i su ep rt rs ir par ik t true.
 
 (** Accepts a 3-node chain whose bundle order is scrambled (parents found by id, not position):
     leaf (key 20) -> mid (key 10, subject 20) -> root (subject 10), all keys verified by the oracle. *)
@@ -269,3 +279,21 @@ Example walk_h_rejects_untrusted_root (t rk : val) : sig_ok_pred rk t = false ->
   let root := tk t 1 10 0 7 9 true 0 0 in
   walk_h 17 rk (fun x => x) 0 [root] root = false.
 Proof. intros H1. vm_compute. rewrite ?H1. reflexivity. Qed.
+
+(** A proof whose stored id does NOT match its content (relabelled / tampered) is never found as a parent:
+    here the only candidate parent has hc = false, so the chain is rejected, even though every other check
+    (resource, binding, attenuation, signatures) would pass. *)
+Example walk_h_rejects_relabelled_parent (t rk : val) : sig_ok_pred #20 t = true ->
+  let leaf := tk t 1 10 0 1 9 false 2 20 in
+  let relabelled := BNode 2 20 0 7 9 true 0 0 t false in
+  walk_h 17 rk (fun x => x) 0 [leaf; relabelled] leaf = false.
+Proof. intros H1. vm_compute. rewrite ?H1. reflexivity. Qed.
+
+(** A forged duplicate (hc = false) carrying the genuine parent's id does not SHADOW the genuine parent. *)
+Example walk_h_forged_duplicate_does_not_shadow (t rk : val) :
+  sig_ok_pred #20 t = true -> sig_ok_pred rk t = true ->
+  let leaf := tk t 1 10 0 1 9 false 2 20 in
+  let forged := BNode 2 20 0 0 9 true 0 0 t false in
+  let genuine := tk t 2 20 0 7 9 true 0 0 in
+  walk_h 17 rk (fun x => x) 0 [forged; genuine; leaf] leaf = true.
+Proof. intros H1 H2. vm_compute. rewrite ?H1 ?H2. reflexivity. Qed.

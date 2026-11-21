@@ -111,3 +111,8 @@ sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Closed under the global context
 Closed under the global context
 Closed under the global context
+Closed under the global context
+Axioms:
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
+Axioms:
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool

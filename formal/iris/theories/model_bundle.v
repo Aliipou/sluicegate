@@ -2,7 +2,9 @@
     The parent of a node is found by identifier in an unordered bundle [all], like
     `all_proofs.iter().find(|p| p.proof_hash == parent_hash)`; cycles are therefore possible and are
     stopped only by the depth bound.
-    Node = (id, (subject, (epoch, (rights, (resource, (is_root, (parent_id, (issuer_key, sigtoken)))))))).
+    Node = (id, (subject, (epoch, (rights, (resource, (is_root, (parent_id, (issuer_key, (sigtoken, hc))))))))).
+    A parent is FOUND only if its stored id matches AND [hc] holds (its id equals the hash of its content):
+    the dag.rs fix against relabelled / tampered / shadowing proofs.
     Signature check: [sig_ok key token] (Axioms.v) with key = [rk] (the root key argument) for root
     nodes and the node's own [issuer_key] for delegated ones, as in dag.rs.
     Issuer binding (AT-5.1): dag.rs checks SHA-256(issuer_pubkey) = parent.subject_id.  Here the hash
@@ -20,7 +22,9 @@ Definition b_res : val := λ: "n", Fst (Snd (Snd (Snd (Snd "n")))).
 Definition b_root : val := λ: "n", Fst (Snd (Snd (Snd (Snd (Snd "n"))))).
 Definition b_parent : val := λ: "n", Fst (Snd (Snd (Snd (Snd (Snd (Snd "n")))))).
 Definition b_ikey : val := λ: "n", Fst (Snd (Snd (Snd (Snd (Snd (Snd (Snd "n"))))))).
-Definition b_sig : val := λ: "n", Snd (Snd (Snd (Snd (Snd (Snd (Snd (Snd "n"))))))).
+Definition b_sig : val := λ: "n", Fst (Snd (Snd (Snd (Snd (Snd (Snd (Snd (Snd "n")))))))).
+(** [hc]: the node's stored id equals the hash of its content (dag.rs [content_hash_matches]). *)
+Definition b_hc : val := λ: "n", Snd (Snd (Snd (Snd (Snd (Snd (Snd (Snd (Snd "n")))))))).
 
 (** First node of the bundle with the given id (dag.rs `find`). *)
 Definition find_id : val :=
@@ -28,7 +32,7 @@ Definition find_id : val :=
     match: "l" with
       NONE => NONE
     | SOME "c" =>
-        if: b_id (Fst "c") = "id" then SOME (Fst "c") else "f" "id" (Snd "c")
+        if: (b_id (Fst "c") = "id") && b_hc (Fst "c") then SOME (Fst "c") else "f" "id" (Snd "c")
     end.
 
 (** verify_b all rk m d n: same check order as dag.rs. *)
