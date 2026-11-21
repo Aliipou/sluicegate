@@ -32,7 +32,7 @@ jobs:
         run: |
           set -o pipefail
           /usr/bin/time -v cargo kani --no-default-features --harness ${{ matrix.harness }} \
-            --solver cadical --default-unwind 34 --enable-unstable --concrete-playback=print 2>&1 | tee kani.log
+            --solver cadical --default-unwind 34 -Z concrete-playback --concrete-playback=print 2>&1 | tee kani.log
       - name: Summary
         if: always()
         working-directory: authgate-kernel
