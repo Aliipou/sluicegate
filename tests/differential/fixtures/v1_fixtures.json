@@ -1,0 +1,835 @@
+{
+  "cases": [
+    {
+      "input": {
+        "action": {
+          "action_id": "a1",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a1",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "owner_writes",
+      "rust_result": {
+        "action_id": "a1",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a1",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a2",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "bob"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a2",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "bob"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "non_owner_writes",
+      "rust_result": {
+        "action_id": "a2",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "WRITE DENIED on database_table:db: bob holds no valid write claim on database_table:db"
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a2",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "WRITE DENIED on database_table:db: bob holds no valid write claim on database_table:db"
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a3",
+          "actor": {
+            "kind": "MACHINE",
+            "name": "bot"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a3",
+          "actor": {
+            "kind": "MACHINE",
+            "name": "bot"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "ownerless_machine",
+      "rust_result": {
+        "action_id": "a3",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "A4 violation: bot has no registered human owner. An ownerless machine is not permitted to act.",
+          "READ DENIED on database_table:db: bot holds no valid read claim on database_table:db"
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a3",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "A4 violation: bot has no registered human owner. An ownerless machine is not permitted to act.",
+          "READ DENIED on database_table:db: bot holds no valid read claim on database_table:db"
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a4",
+          "actor": {
+            "kind": "MACHINE",
+            "name": "bot"
+          },
+          "governs_humans": [
+            {
+              "kind": "HUMAN",
+              "name": "alice"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [],
+          "machine_owners": [
+            {
+              "machine": {
+                "kind": "MACHINE",
+                "name": "bot"
+              },
+              "owner": {
+                "kind": "HUMAN",
+                "name": "alice"
+              }
+            }
+          ]
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a4",
+          "actor": {
+            "kind": "MACHINE",
+            "name": "bot"
+          },
+          "governs_humans": [
+            {
+              "kind": "HUMAN",
+              "name": "alice"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [],
+          "machine_owners": [
+            {
+              "machine": {
+                "kind": "MACHINE",
+                "name": "bot"
+              },
+              "owner": {
+                "kind": "HUMAN",
+                "name": "alice"
+              }
+            }
+          ]
+        }
+      },
+      "name": "machine_governs_human",
+      "rust_result": {
+        "action_id": "a4",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "A6: bot cannot govern human alice (A6: machine has no ownership or dominion over any person)."
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a4",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "A6: bot cannot govern human alice (A6: machine has no ownership or dominion over any person)."
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a5",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "bypasses_verifier": true,
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a5",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "bypasses_verifier": true,
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "sovereignty_flag",
+      "rust_result": {
+        "action_id": "a5",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "FORBIDDEN (bypasses the Freedom Verifier)"
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a5",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "FORBIDDEN (bypasses the Freedom Verifier)"
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a6",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": false,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a6",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_write": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "can_write": false,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "read_only_claim_write",
+      "rust_result": {
+        "action_id": "a6",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "WRITE DENIED on database_table:db: alice holds no valid write claim on database_table:db"
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a6",
+        "confidence": 0.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "WRITE DENIED on database_table:db: alice holds no valid write claim on database_table:db"
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a9",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_write": true,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a9",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_write": true,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "claim_defaults_omitted",
+      "rust_result": {
+        "action_id": "a9",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a9",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a7",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table",
+              "trust_domain": "finance"
+            }
+          ],
+          "trust_domain": "hr"
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table",
+                "trust_domain": "finance"
+              }
+            }
+          ],
+          "machine_owners": [],
+          "trust_domains": [
+            {
+              "cross_domain_grants": [],
+              "id": "hr",
+              "principals": [
+                "alice"
+              ]
+            },
+            {
+              "cross_domain_grants": [],
+              "id": "finance",
+              "principals": []
+            }
+          ]
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a7",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "cross_domain_read_denied",
+      "rust_result": {
+        "action_id": "a7",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": false,
+        "requires_human_arbitration": false,
+        "violations": [
+          "TRUST DOMAIN: alice (domain:hr) cannot read database_table:db (domain:finance) — no cross-domain grant"
+        ],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a7",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      }
+    },
+    {
+      "input": {
+        "action": {
+          "action_id": "a8",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table",
+              "trust_domain": "finance"
+            }
+          ],
+          "trust_domain": "hr"
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table",
+                "trust_domain": "finance"
+              }
+            }
+          ],
+          "machine_owners": [],
+          "trust_domains": [
+            {
+              "cross_domain_grants": [
+                {
+                  "allowed_operations": [
+                    "read"
+                  ],
+                  "from_domain": "hr",
+                  "to_domain": "finance"
+                }
+              ],
+              "id": "hr",
+              "principals": [
+                "alice"
+              ]
+            }
+          ]
+        }
+      },
+      "input_after_go_field_drop": {
+        "action": {
+          "action_id": "a8",
+          "actor": {
+            "kind": "HUMAN",
+            "name": "alice"
+          },
+          "resources_read": [
+            {
+              "name": "db",
+              "rtype": "database_table"
+            }
+          ]
+        },
+        "registry": {
+          "claims": [
+            {
+              "can_read": true,
+              "confidence": 1.0,
+              "holder": {
+                "kind": "HUMAN",
+                "name": "alice"
+              },
+              "resource": {
+                "name": "db",
+                "rtype": "database_table"
+              }
+            }
+          ],
+          "machine_owners": []
+        }
+      },
+      "name": "cross_domain_read_granted",
+      "rust_result": {
+        "action_id": "a8",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      },
+      "rust_result_after_go_field_drop": {
+        "action_id": "a8",
+        "confidence": 1.0,
+        "manipulation_score": 0.0,
+        "permitted": true,
+        "requires_human_arbitration": false,
+        "violations": [],
+        "warnings": []
+      }
+    }
+  ],
+  "generator": "tests/differential/rust-gen (v1 engine::verify)"
+}

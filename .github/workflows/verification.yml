@@ -1,0 +1,100 @@
+# Heavy verification jobs that do not fit on the 3.5 GB dev VM.
+# Triggered only on the ci/verification branch or manually; does not affect main/feat CI.
+# HONEST SCOPE: see status/APPROACHES.md. A green job means exactly what its summary line says, nothing more.
+name: verification
+
+on:
+  push:
+    branches: [ci/verification]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kani-real-dag:
+    # Kani/CBMC on the REAL tcb::dag::validate_chain (crypto stubbed under cfg(kani)); see src/tcb/dag_kani.rs.
+    name: kani ${{ matrix.harness }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [real_validate_chain_ok_reachable, real_validate_chain_ok_implies_valid_path]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Kani 0.67.0
+        run: |
+          cargo install --locked kani-verifier --version 0.67.0
+          cargo kani setup
+      - name: Run harness
+        working-directory: authgate-kernel
+        run: |
+          set -o pipefail
+          /usr/bin/time -v cargo kani --no-default-features --harness ${{ matrix.harness }} \
+            --solver cadical --default-unwind 34 2>&1 | tee kani.log
+      - name: Summary
+        if: always()
+        working-directory: authgate-kernel
+        run: |
+          grep -E "VERIFICATION|SUCCESS|FAILURE|SATISFIED|UNSATISFIABLE|UNREACHABLE|Maximum resident" kani.log | tail -20 >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kani-${{ matrix.harness }}
+          path: authgate-kernel/kani.log
+
+  lean-models:
+    # Independent re-check of the Lean models (Chain, Engine, Consent, Sequence, CallGate) on a clean machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build
+        working-directory: formal/lean4/FreedomKernel
+        run: |
+          lake build
+          grep -rnE "\bsorry\b|^axiom " Chain.lean Engine.lean Consent.lean Sequence.lean CallGate.lean && { echo "sorry/axiom found"; exit 1; } || echo "no sorry/axiom"
+      - name: Axioms
+        working-directory: formal/lean4/FreedomKernel
+        run: |
+          cat > _ax.lean <<'EOF'
+          import Engine
+          import Consent
+          import CallGate
+          #print axioms FreedomKernel.Engine.permit_sound
+          #print axioms FreedomKernel.Engine.permit_rights_bounded
+          EOF
+          lake env lean _ax.lean | tee -a "$GITHUB_STEP_SUMMARY"
+
+  aeneas-extraction:
+    # EXPERIMENTAL. Builds Charon + Aeneas and tries to translate the verif/aeneas crate to Lean.
+    # Even if green this only shows the Rust is translatable; the Lean spec on that branch is a `sorry` skeleton.
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.3.0
+      - name: Fetch the Aeneas input crate
+        run: |
+          git fetch origin verif/aeneas:verif-aeneas || echo "verif/aeneas not on this remote"
+          mkdir -p ../aeneas-input && git --work-tree=../aeneas-input checkout verif-aeneas -- verif || true
+      - name: Build Aeneas + Charon
+        run: |
+          git clone https://github.com/AeneasVerif/aeneas ../aeneas
+          cd ../aeneas
+          opam install ./src --deps-only -y
+          make setup-charon
+          make
+      - name: Translate
+        run: |
+          cd ../aeneas-input/verif/aeneas
+          ../../../aeneas/charon/bin/charon cargo --preset=aeneas 2>&1 | tail -20
+          ../../../aeneas/bin/aeneas -backend lean -dest lean/out *.llbc 2>&1 | tail -20
