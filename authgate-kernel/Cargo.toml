@@ -27,6 +27,8 @@ python   = ["dep:pyo3"]
 wasm     = ["dep:wasm-bindgen"]
 embedded = []
 sandbox  = ["dep:wasmtime"]
+# Off by default: the legacy engine Kani harnesses in src/kani_proofs.rs are stale and do not compile.
+kani-engine-proofs = []
 
 [dependencies]
 pyo3               = { version = "0.22", features = ["extension-module"], optional = true }

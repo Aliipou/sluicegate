@@ -16,7 +16,11 @@
 //! - The `action` struct must be sealed (binding_hash computed) by the adapter
 //!   before calling execute(). Tampering after sealing is detected by Layer 1.
 
+#[cfg(not(kani))]
 use ed25519_dalek::VerifyingKey;
+// cfg(kani) only: same stub types as dag.rs so callers type-check against the stubbed validate_chain.
+#[cfg(kani)]
+use crate::tcb::kani_crypto::VerifyingKey;
 use crate::tcb::engine::verify;
 use crate::tcb::types::{CanonicalAction, Decision};
 

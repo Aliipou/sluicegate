@@ -26,7 +26,11 @@
 //! An adapter that never sets `requires_consent` simply does not buy this
 //! protection — same as an adapter that under-states `required_rights`.
 
+#[cfg(not(kani))]
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+// cfg(kani) only: same stub types as dag.rs so callers type-check against the stubbed validate_chain.
+#[cfg(kani)]
+use crate::tcb::kani_crypto::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::tcb::types::{Bytes16, Bytes32, Bytes64, Rights};

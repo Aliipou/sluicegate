@@ -1,7 +1,8 @@
 (** HeapLang model of authgate-kernel dag.rs validate_chain (leaf first).
     Node = (epoch, (rights, (resource, (is_root, (binds_parent, sigtoken))))).
     Chain = list value: NONEV | SOMEV (node, rest).
-    The signature check is the abstract oracle [sig_ok] (Axioms.v); the SHA-256 issuer binding
+    The signature check is the abstract oracle [sig_ok key token] (Axioms.v) with the constant key #0 (keys are not
+    modelled in this list model; see model_bundle.v for root_key/issuer_key); the SHA-256 issuer binding
     (AT-5.1) is the Bool field [binds_parent], the same abstraction as Lean Chain.lean [bindsParent]. *)
 From iris.heap_lang Require Import lang proofmode notation.
 From SluiceIris Require Import Axioms.
@@ -27,7 +28,7 @@ Definition verify : val :=
         let: "rest" := Snd "cell" in
         if: #MAX_DEPTH < "d" then #false
         else if: n_epoch "n" < "m" then #false
-        else if: ~ (sig_ok (n_sig "n")) then #false
+        else if: ~ (sig_ok #0 (n_sig "n")) then #false
         else if: n_root "n" then #true
         else match: "rest" with
           NONE => #false

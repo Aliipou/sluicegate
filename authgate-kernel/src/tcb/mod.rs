@@ -30,6 +30,10 @@
 pub mod call_gate;
 pub mod consent;
 pub mod dag;
+#[cfg(kani)]
+pub(crate) mod kani_crypto;
+#[cfg(kani)]
+mod dag_kani;
 pub mod types;
 pub(crate) mod engine;
 #[cfg(test)]

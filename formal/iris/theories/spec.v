@@ -11,6 +11,9 @@ From SluiceIris Require Import Axioms model.
 (* ------------------------------------------------------------------ *)
 (** * Part A: pure model *)
 
+(** The list model uses one constant key (keys are modelled in spec_bundle.v). *)
+Abbreviation key0 := (#0)%V.
+
 Record node := Node {
   n_ep : Z; n_rt : Z; n_rs : Z; n_isroot : bool; n_bi : bool; n_tok : val }.
 
@@ -33,7 +36,7 @@ Fixpoint walk_b (m d : Z) (l : list node) : bool :=
   | n :: rest =>
     if bool_decide (MAX_DEPTH < d)%Z then false
     else if bool_decide (n_ep n < m)%Z then false
-    else if negb (sig_ok_pred (n_tok n)) then false
+    else if negb (sig_ok_pred key0 (n_tok n)) then false
     else if n_isroot n then true
     else match rest with
       | [] => false
@@ -71,6 +74,23 @@ Proof.
     rewrite (H i Hi Hc). done.
 Qed.
 
+(** u64 correspondence: Rust's `c & !p` on u64 is `c & (2^64 - 1 - p)`; for c, p < 2^64 it equals the
+    unbounded Z test used above, so [no_excess_subset] is exactly the u64 attenuation check. *)
+Lemma no_excess_u64 (c p : Z) : (0 <= c < 2^64)%Z -> (0 <= p < 2^64)%Z ->
+  Z.land c (Z.lnot p) = Z.land c (2^64 - 1 - p)%Z.
+Proof.
+  intros Hc Hp.
+  assert (E64 : (2^64 = 18446744073709551616)%Z) by reflexivity.
+  assert (Hcm : Z.land c (Z.ones 64) = c).
+  { rewrite Z.land_ones; [|lia]. apply Z.mod_small. lia. }
+  assert (Hq : Z.land (Z.lnot p) (Z.ones 64) = (2^64 - 1 - p)%Z).
+  { rewrite Z.land_ones; [|lia].
+    symmetry. apply Z.mod_unique_pos with (q := (-1)%Z); [lia|]. unfold Z.lnot. lia. }
+  rewrite <- Hq. rewrite <- Hcm at 1.
+  rewrite -Z.land_assoc (Z.land_comm (Z.ones 64) (Z.lnot p)).
+  reflexivity.
+Qed.
+
 (** If [walk_b] accepts a chain starting at [n] at depth [d], there is a root node [r] at index [k]
     with [d + k <= 16] such that every node [x] on the path up to [r]: has epoch >= m, passed the
     signature oracle, has the leaf's resource and rights covering the leaf's; and every node strictly
@@ -79,7 +99,7 @@ Definition path_ok (m d : Z) (n : node) (rest : list node) : Prop :=
   exists (k : nat) (r : node), (n :: rest) !! k = Some r /\ n_isroot r = true /\
     (d + Z.of_nat k <= MAX_DEPTH)%Z /\
     (forall (i : nat) (x : node), (i <= k)%nat -> (n :: rest) !! i = Some x ->
-      (m <= n_ep x)%Z /\ sig_ok_pred (n_tok x) = true /\ n_rs x = n_rs n /\
+      (m <= n_ep x)%Z /\ sig_ok_pred key0 (n_tok x) = true /\ n_rs x = n_rs n /\
       subset_bits (n_rt n) (n_rt x)) /\
     (forall (i : nat) (x : node), (i < k)%nat -> (n :: rest) !! i = Some x -> n_bi x = true).
 
@@ -89,7 +109,7 @@ Proof.
   induction rest as [|p rest IH]; intros n d H; simpl in H.
   - case_bool_decide as E1; [done|].
     case_bool_decide as E2; [done|].
-    destruct (sig_ok_pred (n_tok n)) eqn:Hs; [|done]. simpl in H.
+    destruct (sig_ok_pred key0 (n_tok n)) eqn:Hs; [|done]. simpl in H.
     destruct (n_isroot n) eqn:Hr; [|done].
     exists 0%nat, n.
     refine (conj _ (conj _ (conj _ (conj _ _)))); [done|done|simpl; lia| |intros i x Hi; lia].
@@ -97,7 +117,7 @@ Proof.
     refine (conj _ (conj _ (conj _ _))); [lia|done|done|apply subset_refl].
   - case_bool_decide as E1; [done|].
     case_bool_decide as E2; [done|].
-    destruct (sig_ok_pred (n_tok n)) eqn:Hs; [|done]. simpl in H.
+    destruct (sig_ok_pred key0 (n_tok n)) eqn:Hs; [|done]. simpl in H.
     destruct (n_isroot n) eqn:Hr.
     + exists 0%nat, n.
       refine (conj _ (conj _ (conj _ (conj _ _)))); [done|done|simpl; lia| |intros i x Hi; lia].
@@ -150,7 +170,7 @@ Proof.
     case_bool_decide as He; wp_pures.
     { by iApply "HΦ". }
     wp_apply sig_ok_spec; [done|]. iIntros "_".
-    destruct (sig_ok_pred tok) eqn:Hs; wp_pures; simpl.
+    destruct (sig_ok_pred key0 tok) eqn:Hs; wp_pures; simpl.
     2:{ by iApply "HΦ". }
     destruct ir; wp_pures.
     { by iApply "HΦ". }
@@ -189,18 +209,18 @@ End iris.
 (* ------------------------------------------------------------------ *)
 (** * Non-vacuity: the property is satisfiable, and each check can reject *)
 
-Example walk_b_accepts_example (tok : val) : sig_ok_pred tok = true ->
+Example walk_b_accepts_example (tok : val) : sig_ok_pred key0 tok = true ->
   walk_b 0 0 [Node 0 3 5 false true tok; Node 0 7 5 true false tok] = true.
 Proof. intros H. vm_compute. rewrite H. reflexivity. Qed.
 
-Example walk_b_rejects_escalation (tok : val) : sig_ok_pred tok = true ->
+Example walk_b_rejects_escalation (tok : val) : sig_ok_pred key0 tok = true ->
   walk_b 0 0 [Node 0 7 5 false true tok; Node 0 3 5 true false tok] = false.
 Proof. intros H. vm_compute. rewrite H. reflexivity. Qed.
 
-Example walk_b_rejects_unbound (tok : val) : sig_ok_pred tok = true ->
+Example walk_b_rejects_unbound (tok : val) : sig_ok_pred key0 tok = true ->
   walk_b 0 0 [Node 0 3 5 false false tok; Node 0 7 5 true false tok] = false.
 Proof. intros H. vm_compute. rewrite H. reflexivity. Qed.
 
-Example walk_b_rejects_resource_mismatch (tok : val) : sig_ok_pred tok = true ->
+Example walk_b_rejects_resource_mismatch (tok : val) : sig_ok_pred key0 tok = true ->
   walk_b 0 0 [Node 0 3 5 false true tok; Node 0 7 6 true false tok] = false.
 Proof. intros H. vm_compute. rewrite H. reflexivity. Qed.

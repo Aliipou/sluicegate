@@ -16,11 +16,35 @@
 //! AT-5.1 relies on. All capability issuers must have their pubkey enrolled
 //! as SHA-256(pubkey) = subject_id in the granting proof.
 
+// Under `cfg(kani)` ONLY, the crypto primitives are replaced by deterministic stubs
+// (src/tcb/kani_crypto.rs) so that Kani can model-check THIS function's control flow on the real
+// source. Normal and test builds are unchanged.
+#[cfg(not(kani))]
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
+#[cfg(not(kani))]
 use sha2::{Digest, Sha256};
+#[cfg(kani)]
+use crate::tcb::kani_crypto::{Signature, VerifyingKey, Verifier, Digest, Sha256};
 use crate::tcb::types::{CapabilityProof, IssuerRef};
 
-const MAX_CHAIN_DEPTH: usize = 16;
+/// The bytes a node's signature covers. A plain forwarding call in every non-Kani build; Kani
+/// replaces it with an empty message (the stubbed verifier ignores message contents).
+#[cfg(not(kani))]
+#[inline(always)]
+fn signing_message_for(p: &CapabilityProof) -> Vec<u8> {
+    p.signing_message()
+}
+#[cfg(kani)]
+fn signing_message_for(_p: &CapabilityProof) -> Vec<u8> {
+    Vec::new()
+}
+
+#[cfg(not(kani))]
+pub(crate) const MAX_CHAIN_DEPTH: usize = 16;
+// Kani builds ONLY: a smaller bound keeps the symbolic state space within memory. The production bound
+// (16) is exercised by tests/model_conformance.rs (exact boundary) and the Rocq proofs (any depth).
+#[cfg(kani)]
+pub(crate) const MAX_CHAIN_DEPTH: usize = 2;
 
 /// Validate a capability proof chain from `leaf` to a root-signed grant.
 ///
@@ -53,7 +77,7 @@ pub fn validate_chain(
             return Err("delegation chain node epoch predates minimum required epoch");
         }
 
-        let msg = current.signing_message();
+        let msg = signing_message_for(current);
         let sig = Signature::from_bytes(&current.signature);
 
         match &current.issuer {

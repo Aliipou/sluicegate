@@ -1,11 +1,11 @@
 Closed under the global context
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Axioms:
 sig_ok_spec :
   forall (hlc : later_credits.has_lc) (Σ : iprop.gFunctors)
-    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ) 
-    (t : lang.heap_lang.val)
+    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ)
+    (k t : lang.heap_lang.val)
     (Φ : lang.heap_lang.val ->
          interface.bi_car (bi.uPredI (iprop.iProp_solution.iResUR Σ))),
   interface.bi_emp_valid
@@ -15,18 +15,20 @@ sig_ok_spec :
              (interface.bi_wand (interface.bi_pure True)
                 (Φ
                    (lang.heap_lang.LitV
-                      (lang.heap_lang.LitBool (sig_ok_pred t))))))
+                      (lang.heap_lang.LitBool (sig_ok_pred k t))))))
           (weakestpre.wp weakestpre.NotStuck base.top
-             (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+             (lang.heap_lang.App
+                (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+                   (lang.heap_lang.Val k))
                 (lang.heap_lang.Val t))
              Φ)))
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 sig_ok : lang.heap_lang.val
 Axioms:
 sig_ok_spec :
   forall (hlc : later_credits.has_lc) (Σ : iprop.gFunctors)
-    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ) 
-    (t : lang.heap_lang.val)
+    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ)
+    (k t : lang.heap_lang.val)
     (Φ : lang.heap_lang.val ->
          interface.bi_car (bi.uPredI (iprop.iProp_solution.iResUR Σ))),
   interface.bi_emp_valid
@@ -36,25 +38,27 @@ sig_ok_spec :
              (interface.bi_wand (interface.bi_pure True)
                 (Φ
                    (lang.heap_lang.LitV
-                      (lang.heap_lang.LitBool (sig_ok_pred t))))))
+                      (lang.heap_lang.LitBool (sig_ok_pred k t))))))
           (weakestpre.wp weakestpre.NotStuck base.top
-             (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+             (lang.heap_lang.App
+                (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+                   (lang.heap_lang.Val k))
                 (lang.heap_lang.Val t))
              Φ)))
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 sig_ok : lang.heap_lang.val
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Closed under the global context
 Axioms:
 sig_ok_spec :
   forall (hlc : later_credits.has_lc) (Σ : iprop.gFunctors)
-    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ) 
-    (t : lang.heap_lang.val)
+    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ)
+    (k t : lang.heap_lang.val)
     (Φ : lang.heap_lang.val ->
          interface.bi_car (bi.uPredI (iprop.iProp_solution.iResUR Σ))),
   interface.bi_emp_valid
@@ -64,18 +68,20 @@ sig_ok_spec :
              (interface.bi_wand (interface.bi_pure True)
                 (Φ
                    (lang.heap_lang.LitV
-                      (lang.heap_lang.LitBool (sig_ok_pred t))))))
+                      (lang.heap_lang.LitBool (sig_ok_pred k t))))))
           (weakestpre.wp weakestpre.NotStuck base.top
-             (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+             (lang.heap_lang.App
+                (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+                   (lang.heap_lang.Val k))
                 (lang.heap_lang.Val t))
              Φ)))
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 sig_ok : lang.heap_lang.val
 Axioms:
 sig_ok_spec :
   forall (hlc : later_credits.has_lc) (Σ : iprop.gFunctors)
-    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ) 
-    (t : lang.heap_lang.val)
+    (heapGS_gen0 : primitive_laws.heapGS_gen hlc Σ)
+    (k t : lang.heap_lang.val)
     (Φ : lang.heap_lang.val ->
          interface.bi_car (bi.uPredI (iprop.iProp_solution.iResUR Σ))),
   interface.bi_emp_valid
@@ -85,14 +91,23 @@ sig_ok_spec :
              (interface.bi_wand (interface.bi_pure True)
                 (Φ
                    (lang.heap_lang.LitV
-                      (lang.heap_lang.LitBool (sig_ok_pred t))))))
+                      (lang.heap_lang.LitBool (sig_ok_pred k t))))))
           (weakestpre.wp weakestpre.NotStuck base.top
-             (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+             (lang.heap_lang.App
+                (lang.heap_lang.App (lang.heap_lang.Val sig_ok)
+                   (lang.heap_lang.Val k))
                 (lang.heap_lang.Val t))
              Φ)))
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 sig_ok : lang.heap_lang.val
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
 Axioms:
-sig_ok_pred : lang.heap_lang.val -> bool
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
+Axioms:
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
+Axioms:
+sig_ok_pred : lang.heap_lang.val -> lang.heap_lang.val -> bool
+Closed under the global context
+Closed under the global context
+Closed under the global context
