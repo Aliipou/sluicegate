@@ -136,3 +136,46 @@ fn diag_one_hop_sig_and_binding() {
         assert!(named);
     }
 }
+
+/// Same input space as the full harness, but instead of asserting, ask Kani which situations are reachable
+/// when validate_chain returned Ok. Each cover is a separate question; SATISFIED = such an accepted input exists.
+#[kani::proof]
+#[kani::unwind(34)]
+fn diag_which_violation() {
+    let all = [any_proof(), any_proof()];
+    let rk: u8 = kani::any();
+    let root = VerifyingKey(b32(rk));
+    let min_epoch: u64 = kani::any();
+    let li: usize = kani::any();
+    kani::assume(li < 2);
+    let leaf = &all[li];
+    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
+        let mut cur = leaf;
+        let mut hops = 0usize;
+        loop {
+            match &cur.issuer {
+                IssuerRef::Root => {
+                    kani::cover!(hops == 0 && !sig_valid(&root, &Signature(cur.signature)), "ROOT-sig bad at 0 hops");
+                    kani::cover!(hops == 1 && !sig_valid(&root, &Signature(cur.signature)), "ROOT-sig bad at 1 hop");
+                    kani::cover!(hops == 0, "accepted root leaf (sanity)");
+                    break;
+                }
+                IssuerRef::Delegated { parent_hash } => {
+                    kani::cover!(hops == 0 && !sig_valid(&VerifyingKey(cur.issuer_pubkey), &Signature(cur.signature)), "DELEG-sig bad at hop 0");
+                    kani::cover!(hops == 1 && !sig_valid(&VerifyingKey(cur.issuer_pubkey), &Signature(cur.signature)), "DELEG-sig bad at hop 1");
+                    match all.iter().find(|p| p.proof_hash == *parent_hash) {
+                        Some(p) => {
+                            kani::cover!(hops == 0 && cur.issuer_pubkey != p.subject_id, "BINDING bad at hop 0");
+                            kani::cover!(hops == 1 && cur.issuer_pubkey != p.subject_id, "BINDING bad at hop 1");
+                            kani::cover!(hops == 1, "accepted chain reaches hop 1 as Delegated (3+ nodes visited)");
+                            hops += 1;
+                            if hops > 3 { break; }
+                            cur = p;
+                        }
+                        None => break,
+                    }
+                }
+            }
+        }
+    }
+}
