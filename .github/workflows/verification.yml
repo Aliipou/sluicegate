@@ -85,6 +85,7 @@ jobs:
           ocaml-compiler: 5.3.0
       - name: Build Aeneas + Charon
         run: |
+          eval "$(opam env --switch="$GITHUB_WORKSPACE" --set-switch)"
           git clone --depth 1 https://github.com/AeneasVerif/aeneas "$HOME/aeneas"
           cd "$HOME/aeneas"
           opam install ./src --deps-only -y
@@ -138,6 +139,7 @@ jobs:
           ocaml-compiler: ocaml-variants.4.14.2+options,ocaml-option-flambda
       - name: Build RefinedRust
         run: |
+          eval "$(opam env --switch="$GITHUB_WORKSPACE" --set-switch)"
           git clone --depth 1 https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev "$HOME/refinedrust"
           cd "$HOME/refinedrust"
           opam repo add rocq-released https://rocq-prover.org/opam/released
