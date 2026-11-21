@@ -98,3 +98,53 @@ jobs:
           cd ../aeneas-input/verif/aeneas
           ../../../aeneas/charon/bin/charon cargo --preset=aeneas 2>&1 | tail -20
           ../../../aeneas/bin/aeneas -backend lean -dest lean/out *.llbc 2>&1 | tail -20
+
+  kani-mutants:
+    # A proof only means something if the harness REJECTS broken code. Each mutant of dag.rs must make full_leaf0 FAIL.
+    name: kani mutant ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: no-attenuation
+            from: "if (current.rights & !parent.rights) != 0"
+            to: "if false && (current.rights & !parent.rights) != 0"
+          - name: no-binding
+            from: "if claimed_issuer_id != parent.subject_id"
+            to: "if false && claimed_issuer_id != parent.subject_id"
+          - name: no-resource
+            from: "if current.resource_hash != parent.resource_hash"
+            to: "if false && current.resource_hash != parent.resource_hash"
+          - name: no-epoch
+            from: "if current.epoch < min_epoch {"
+            to: "if false && current.epoch < min_epoch {"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Kani 0.67.0
+        run: |
+          cargo install --locked kani-verifier --version 0.67.0
+          cargo kani setup
+      - name: Apply mutant
+        working-directory: authgate-kernel
+        env:
+          FROM: ${{ matrix.from }}
+          TO: ${{ matrix.to }}
+        run: |
+          python3 -c "
+          import os
+          p='src/tcb/dag.rs'; s=open(p).read(); f=os.environ['FROM']; t=os.environ['TO']
+          assert s.count(f)==1, ('pattern not found exactly once', f, s.count(f))
+          open(p,'w').write(s.replace(f,t))
+          "
+          git diff --stat
+      - name: Harness must FAIL on the mutant
+        working-directory: authgate-kernel
+        run: |
+          if cargo kani --no-default-features --harness full_leaf0 --solver cadical --default-unwind 34 > mutant.log 2>&1; then
+            echo "MUTANT SURVIVED: harness still verifies with ${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          else
+            echo "mutant ${{ matrix.name }} KILLED" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E "Failed Checks|VERIFICATION" mutant.log | head -4 >> "$GITHUB_STEP_SUMMARY"
+          fi

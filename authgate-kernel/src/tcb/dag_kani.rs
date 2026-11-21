@@ -190,7 +190,10 @@ fn full_with_leaf(li: usize) {
     let min_epoch: u64 = kani::any();
     let leaf = &all[li];
     if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
-        rederive_and_assert(leaf, &all, &root, min_epoch);
+        let h = rederive_and_assert(leaf, &all, &root, min_epoch);
+        // NON-VACUITY: accepted chains of 0 and 1 hops must be reachable in every harness built on this.
+        kani::cover!(h == 0, "root leaf accepted");
+        kani::cover!(h == 1, "1-hop chain accepted");
     }
 }
 #[kani::proof]
