@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [diag_which_violation]
+        harness: [full_leaf0, full_leaf1]
     steps:
       - uses: actions/checkout@v4
       - name: Install Kani 0.67.0

@@ -179,3 +179,23 @@ fn diag_which_violation() {
         }
     }
 }
+
+/// The full soundness property with a CONCRETE leaf index (tests the hypothesis that the failures of the
+/// symbolic-index harness are an aliasing artefact of `&all[li]` with symbolic `li`). leaf0 + leaf1 together
+/// cover exactly the input space of real_validate_chain_ok_implies_valid_path.
+fn full_with_leaf(li: usize) {
+    let all = [any_proof(), any_proof()];
+    let rk: u8 = kani::any();
+    let root = VerifyingKey(b32(rk));
+    let min_epoch: u64 = kani::any();
+    let leaf = &all[li];
+    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
+        rederive_and_assert(leaf, &all, &root, min_epoch);
+    }
+}
+#[kani::proof]
+#[kani::unwind(34)]
+fn full_leaf0() { full_with_leaf(0); }
+#[kani::proof]
+#[kani::unwind(34)]
+fn full_leaf1() { full_with_leaf(1); }
