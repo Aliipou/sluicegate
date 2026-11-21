@@ -1,0 +1,2 @@
+# verif/refinedrust — STATUS: stub only; the full walk is NOT annotated, NEVER RUN
+RefinedRust requires: opam switch sg-iris with Iris, rustc-dev nightly, RefinedRust frontend (`cargo refinedrust`). Prior session could not start any of that. Only a trivial function is annotated as a syntax smoke test. Annotating `validate` (slices + find + loop) needs loop invariants in Rocq, which is the actual work and is not done. See branch iris/i4-refinedrust for the blocked scaffold.

@@ -71,33 +71,93 @@ jobs:
           EOF
           lake env lean _ax.lean | tee -a "$GITHUB_STEP_SUMMARY"
 
-  aeneas-extraction:
-    # EXPERIMENTAL. Builds Charon + Aeneas and tries to translate the verif/aeneas crate to Lean.
-    # Even if green this only shows the Rust is translatable; the Lean spec on that branch is a `sorry` skeleton.
+  aeneas-lean:
+    # Builds Charon + Aeneas, translates verif-inputs/aeneas (hand-written copy of the chain walk) to Lean and has
+    # Lean typecheck the translation against the Aeneas Lean library. NO refinement theorem is proved here:
+    # a green job means "extraction + the generated Lean elaborates", nothing more (see status/AENEAS.md).
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: 5.3.0
-      - name: Fetch the Aeneas input crate
-        run: |
-          git fetch origin verif/aeneas:verif-aeneas || echo "verif/aeneas not on this remote"
-          mkdir -p ../aeneas-input && git --work-tree=../aeneas-input checkout verif-aeneas -- verif || true
       - name: Build Aeneas + Charon
         run: |
-          git clone https://github.com/AeneasVerif/aeneas ../aeneas
-          cd ../aeneas
+          git clone --depth 1 https://github.com/AeneasVerif/aeneas "$HOME/aeneas"
+          cd "$HOME/aeneas"
           opam install ./src --deps-only -y
           make setup-charon
+          opam install ./charon --deps-only -y
           make
-      - name: Translate
+      - name: Extract chain walk to Lean
         run: |
-          cd ../aeneas-input/verif/aeneas
-          ../../../aeneas/charon/bin/charon cargo --preset=aeneas 2>&1 | tail -20
-          ../../../aeneas/bin/aeneas -backend lean -dest lean/out *.llbc 2>&1 | tail -20
+          cp -r verif-inputs/aeneas "$HOME/aeneas-run"
+          cd "$HOME/aeneas-run"
+          "$HOME/aeneas/charon/bin/charon" cargo --preset=aeneas
+          mkdir -p lean/out
+          "$HOME/aeneas/bin/aeneas" -backend lean ./*.llbc -dest lean/out
+          ls -la lean/out
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the Aeneas Lean library (Mathlib cache)
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd "$HOME/aeneas/backends/lean"
+          lake exe cache get || true
+          lake build
+      - name: Typecheck the generated Lean
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd "$HOME/aeneas/backends/lean"
+          cp "$HOME/aeneas-run/lean/out/ChainAeneas.lean" .
+          lake env lean ChainAeneas.lean 2>&1 | tee "$HOME/typecheck.log"
+          echo "typecheck exit: ${PIPESTATUS[0]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aeneas-generated
+          path: |
+            ~/aeneas-run/lean/out/ChainAeneas.lean
+            ~/typecheck.log
+
+  refinedrust-smoke:
+    # EXPERIMENTAL / best effort. Builds the RefinedRust toolchain (opam + Iris + Rocq + rustc-dev frontend) and runs it on
+    # the stub in verif-inputs/refinedrust (one trivial annotated function). The real validate spec (needs Rocq loop
+    # invariants) is NOT written, so even a green job proves nothing about validate_chain.
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ocaml-variants.4.14.2+options,ocaml-option-flambda
+      - name: Build RefinedRust
+        run: |
+          git clone --depth 1 https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev "$HOME/refinedrust"
+          cd "$HOME/refinedrust"
+          opam repo add rocq-released https://rocq-prover.org/opam/released
+          opam repo add iris-dev https://gitlab.mpi-sws.org/iris/opam.git
+          make builddep
+          make setup-dune
+          make typesystem
+          cd rr_frontend
+          ./refinedrust build
+          ./refinedrust install
+      - name: Run on the stub
+        run: |
+          cd verif-inputs/refinedrust
+          cargo refinedrust 2>&1 | tee "$HOME/refinedrust.log" || true
+          ls -R . | head -40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refinedrust-log
+          path: ~/refinedrust.log
 
   kani-mutants:
     # A proof only means something if the harness REJECTS broken code. Each mutant of dag.rs must make full_leaf0 FAIL.
