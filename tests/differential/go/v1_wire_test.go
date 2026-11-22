@@ -201,7 +201,7 @@ func TestFFIContract(t *testing.T) {
 		t.Errorf("Go calls symbols that Rust does not export: %v", missing)
 	}
 	// ... and the #cgo CFLAGS include dir must exist.
-	m := regexp.MustCompile(`-I(\S+)`).FindStringSubmatch(string(goSrc))
+	m := regexp.MustCompile(`#cgo CFLAGS:\s+-I(\S+)`).FindStringSubmatch(string(goSrc))
 	if m == nil {
 		t.Fatal("no -I flag in the cgo preamble")
 	}
