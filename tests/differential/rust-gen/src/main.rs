@@ -420,8 +420,10 @@ fn main() {
     // consent
     {
         let grantor = key(50);
+        // Root-signed authority for the grantor to grant consent over `res` (RIGHT_CONSENT_GRANT, the consent trust anchor).
+        let grantor_auth = root_cap(&root, id_of(&grantor), res, R | W | X | RIGHT_CONSENT_GRANT, FAR, 1);
         let mk_a = |cs: Vec<ConsentRecord>, revs: Vec<RevocationProof>, req_consent: bool| {
-            let mut a = action(b_id, res, R | W, vec![direct.clone()], 1);
+            let mut a = action(b_id, res, R | W, vec![direct.clone(), grantor_auth.clone()], 1);
             a.requires_consent = req_consent;
             a.consent_proofs = cs;
             a.revocation_proofs = revs;
@@ -457,7 +459,39 @@ fn main() {
         g.emit("consent_one_revoked_one_valid", "consent", "any valid unrevoked consent suffices", &rvk, NOW, &mk_a(vec![good.clone(), good2], vec![rev(&root, good.consent_id, 10)], true));
         // self-grant consent: actor consents to itself
         let self_c = consent(&skb, b_id, res, R | W, 0, true, 13);
-        g.emit("consent_self_granted_by_actor", "consent", "grantor == grantee (no separation-of-parties check in TCB)", &rvk, NOW, &mk_a(vec![self_c], vec![], true));
+        g.emit("consent_self_granted_by_actor", "consent", "grantor == actor is denied even if the actor holds consent authority", &rvk, NOW, &mk_a(vec![self_c], vec![], true));
+
+        // consent trust anchor: who may grant consent
+        let anchored = |auth: Vec<CapabilityProof>, c: ConsentRecord| {
+            let mut caps = vec![direct.clone()];
+            caps.extend(auth);
+            let mut a = action(b_id, res, R | W, caps, 1);
+            a.requires_consent = true;
+            a.consent_proofs = vec![c];
+            seal(&mut a);
+            a
+        };
+        let stranger = key(51);
+        let sc = || consent(&stranger, b_id, res, R | W, 0, true, 14);
+        g.emit("consent_grantor_no_authority", "consent", "valid self-signed consent from a key the root never authorised", &rvk, NOW, &anchored(vec![], sc()));
+        g.emit("consent_grantor_authority_wrong_resource", "consent", "authority proof covers a different resource", &rvk, NOW,
+            &anchored(vec![root_cap(&root, id_of(&stranger), res2, R | W | RIGHT_CONSENT_GRANT, FAR, 1)], sc()));
+        g.emit("consent_grantor_authority_no_grant_right", "consent", "authority proof lacks RIGHT_CONSENT_GRANT", &rvk, NOW,
+            &anchored(vec![root_cap(&root, id_of(&stranger), res, R | W | X, FAR, 1)], sc()));
+        g.emit("consent_grantor_authority_not_covering_rights", "consent", "consent grants R|W but authority holds only CONSENT_GRANT|R", &rvk, NOW,
+            &anchored(vec![root_cap(&root, id_of(&stranger), res, R | RIGHT_CONSENT_GRANT, FAR, 1)], sc()));
+        g.emit("consent_grantor_authority_expired", "consent", "authority proof expired (999 < now)", &rvk, NOW,
+            &anchored(vec![root_cap(&root, id_of(&stranger), res, R | W | RIGHT_CONSENT_GRANT, 999, 1)], sc()));
+        g.emit("consent_grantor_authority_not_rooted", "consent", "authority proof signed by a key that is not the root", &rvk, NOW,
+            &anchored(vec![root_cap(&evil, id_of(&stranger), res, R | W | RIGHT_CONSENT_GRANT, FAR, 1)], sc()));
+        g.emit("consent_grantor_authority_ok", "consent", "grantor holds root-signed authority over the resource", &rvk, NOW,
+            &anchored(vec![root_cap(&root, id_of(&stranger), res, R | W | RIGHT_CONSENT_GRANT, FAR, 1)], sc()));
+        // authority obtained through a delegation chain root -> mid -> grantor
+        let mid = key(52);
+        let mid_cap = root_cap(&root, id_of(&mid), res, R | W | RIGHT_CONSENT_GRANT | D, FAR, 1);
+        let delegated_auth = deleg_cap(&mid, &mid_cap, id_of(&stranger), res, R | W | RIGHT_CONSENT_GRANT, FAR, 1);
+        g.emit("consent_grantor_authority_via_delegation", "consent", "grantor authority chains root -> mid -> grantor", &rvk, NOW,
+            &anchored(vec![mid_cap.clone(), delegated_auth], sc()));
         // consent but cap missing: capability layer still denies
         let mut a = action(b_id, res, R | W, vec![root_cap(&root, h("stranger"), res, R | W, FAR, 1)], 1);
         a.requires_consent = true;

@@ -4726,7 +4726,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "532120482f12bde2202f28a5302fe8d9660064cdfba69f34274755b04aa68afe",
+        "binding_hash": "2fae1fd5b6aee6c6a3097a970a18bdb21ea4e35e56c0aeae9418722a0917327e",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4739,6 +4739,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [],
@@ -4763,7 +4775,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "1cb326b6395df40278d8fba87e90d068d2baf6bd381b88efc5a8bd0b7ed845ee",
+        "binding_hash": "5723d9124c56bee172bfe6571282fca2ad74acb9dcae1081d7b83cc252d60de0",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4776,6 +4788,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -4813,7 +4837,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "a16d4484bd4749088073685e78eb485128c751cef80e2c815b7dc152e2eabc5e",
+        "binding_hash": "2999f695d22422a4b7b78e3430409115010ea89007108d297703f275e5de694e",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4826,6 +4850,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [],
@@ -4850,7 +4886,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "96ea1594e2f0edce8314ae6236dd68033c3151c9f4435455a4f82307a623c5ee",
+        "binding_hash": "980b1bcf6acdcf66cdadf2a4e634b1ec19672431d7fc4593b48e82193b29c574",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4863,6 +4899,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -4900,7 +4948,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "1d7102f378b2300c32b5619811443febadbcb0b0072b3d95ea932cda891ec551",
+        "binding_hash": "0eac52b7decd1c0d33720d4cbdbe755f52141ba0f69e3c818118f96cadfcc6ee",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4913,6 +4961,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -4950,7 +5010,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "cfbf2b46ea00620d7177215d6357744b77fa083a56478878de9593f4d55e7a19",
+        "binding_hash": "2c511e02f9c8894f388f9196f266ede3c2450618beeaaa6644400dacffccb203",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -4963,6 +5023,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5000,7 +5072,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "be26449fb2a536264ba7d78dea3af4b4075430fc646ec023a1307949c13ec7dd",
+        "binding_hash": "2a8a8bf30b05dfd0f32fadbf0c8bb746235a86b7b8201d281fcde7bc35c0a96e",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5013,6 +5085,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5050,7 +5134,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "78eadad681d6e830dd30eed4b45206d8c085a1637506b85ef00dc3aecb65177e",
+        "binding_hash": "9253f73d46b00f486da2ecf3ddef25d4e1962b80f9aaaaf65ab38e1c5ebd6fc8",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5063,6 +5147,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5100,7 +5196,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "0b1a30e8d7cffc4498d488f0bb34169fd33af8becc450b7804ccd5524f332d64",
+        "binding_hash": "905ed877109d98ad0266a5e4b4e8aa629547a7a82d83cf0adc3cc5ca9bb373a2",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5113,6 +5209,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5150,7 +5258,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "b68f9ed6b7f8e4e6a74508b1fad36a80533e745a80d902ff7e017727e0d8fb19",
+        "binding_hash": "91bb474a6a7134f18ed40316e0f86609e6c445cee491c5f17c0fb2f26ca5f605",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5163,6 +5271,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5200,7 +5320,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "52c290eb1dd9acb1efce65f038722083b1c69b8e60365cc4352fda34f66156af",
+        "binding_hash": "327e8f8cbd8a51b69760becc574535c54586197f045740f0a1bc22ad1cd00396",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5213,6 +5333,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5250,7 +5382,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "612eff1aa2513d01be97a8ca76f6c4650828f7ba8d16e83744d67ad0dcc74119",
+        "binding_hash": "61713e0a7086ec5cc3a3ef7dd76bc35606f0f02a0db909a6b6028bde63bd1168",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5263,6 +5395,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5300,7 +5444,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "b75e1ce668bc85706999f56185cd885b88e8d98389e96d98efb1d0be76741aeb",
+        "binding_hash": "2ca6b33a39765faba0232dbd7bef808e3d4858c07f2e193ccdd8cbedaa8f2df0",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5313,6 +5457,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5350,7 +5506,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "e914b6f69f0770644d3b904ff927e3f80652337ae62fa180687d4fd04c2711f9",
+        "binding_hash": "3ac973f66cd7cafd2278f4c614bc00485674aa3a35f00a89dda3d0ba69b91880",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5363,6 +5519,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5400,7 +5568,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "7e1f2d05d9fab65045a2e0c5ac2d4dbe3514f3bf5366b50ede4f8f0736ebaf32",
+        "binding_hash": "1b407a97441ba25b02f3741980a3f5f7b45ea75968eefc0923159f7d8ac704bc",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5413,6 +5581,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5456,7 +5636,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "debcabce77ac43e45b75dbf399e812f2cf35a206ae59c64330853a47752bac8c",
+        "binding_hash": "bb2fa08541b2fb024e398dca0696dc18fb574354c14f045e81c0bdf6517e3662",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5469,6 +5649,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5512,7 +5704,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "fe3f5160cdaf07970ada68a61113cfd3c8bbe1888cd30526989ba316caa8ef41",
+        "binding_hash": "2c8516459f8ad743cbe8adbc2d62288abb5a5ecdea9bf6e0919b5f4efc7be96b",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5525,6 +5717,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5568,7 +5772,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "da3bcb54b0f10e55d9ec8f8237d6cb26f26d21a91256ab3b1e92566e071e72f9",
+        "binding_hash": "2aca0d16a6905ac26b2ed16a7a31bd53664f6f885d4d61a1b5aacaed359c08c0",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5581,6 +5785,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5636,7 +5852,7 @@
     {
       "action": {
         "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
-        "binding_hash": "48052fb2e141d94be3ff4760094026ef0ba57fa171cf2da12c174f2244a30b83",
+        "binding_hash": "707bd7524d1ac22fe8e49f24f029773435c6ef361de951bbe135957092d0fb6e",
         "capability_proofs": [
           {
             "epoch": "1",
@@ -5649,6 +5865,18 @@
             "rights": "3",
             "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
             "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "7fb8c7bb6285514ee8fa36fc8566c75130f003a549112df02b0c1be076ac9d3d",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "267",
+            "signature": "29f60c8718a58a27d56fa74d8bf1296036942ab84e1af9333186f53c452021ef69c9df5d960c2e5e6df3af1d38c52952284d622343370f1ee8193e1f4840ae09",
+            "subject_id": "eeec86207f875ff654d070a8179f86becb1fda1395b3312be417542c99c6ba53"
           }
         ],
         "consent_proofs": [
@@ -5674,12 +5902,508 @@
         "timestamp": "1000"
       },
       "category": "consent",
-      "description": "grantor == grantee (no separation-of-parties check in TCB)",
+      "description": "grantor == actor is denied even if the actor holds consent authority",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_self_granted_by_actor",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "cec44feaaf068f0e27b2920060ad42376c0d0cdd62c7b5c97d96d02806e66d32",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "valid self-signed consent from a key the root never authorised",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_no_authority",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "acf9e8c8d28413b8019bcbbcb4b5a281570ae3607685ab1626dca477bb1fc5e3",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "9d415ce702418b37cbb7f27efa8fac35ae4cbdb6cb498aa0be4f29aabbdd84ec",
+            "resource_hash": "d1a48c11fe4402e6f96aec4ceb66789ccfb96aae204fe83e85a459d69a33fdc3",
+            "rights": "259",
+            "signature": "23eb39d64c065f8ad9694466273243ce5767fdfda8cb5f86a426e9a885f17f4c4fae630929ef50d7bf9110fd323dd37a122edb1b2537bb2b2aacabf3866a3202",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "authority proof covers a different resource",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_authority_wrong_resource",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "561dfa7b0a452855fc1da022e443df4df37057d26152dfddaed8414c97177e8d",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "8bf10bd67d0498110b051c3abbff434d4d235ac29fd3826a2b246d6851eb45ec",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "11",
+            "signature": "c478e786d2b5366bb87c56546ead81d128dfc4957ea6b2c021db07d6e6ca8284f9ba9dbfa597bb368b4a37a7113348789da5dd6073c60c7cee9d021b75dfcc02",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "authority proof lacks RIGHT_CONSENT_GRANT",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_authority_no_grant_right",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "de49418f12708c51d9bb5e5e1dcc1a9ed8aa8b492465d44bba437c3741c50b53",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0a87625e0396dcd6c6ab7b25d9ba94460902685e4c8b2b16fbdb76ebc07fbeb7",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "257",
+            "signature": "5f844ea5eef81b28ebd94c757436f5bccb9403beb765914de0e1d4ad782459bf40db6296ca6563ce7c9fcb1dc216edf41d7d34ec78e9517eb6bc75fa576b0f0c",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "consent grants R|W but authority holds only CONSENT_GRANT|R",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_authority_not_covering_rights",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "908c35086c1ec3f3cec8442f98df5ede790fef244c94886a025f7d3d165e9b36",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "999",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "266551579bf4e098a62d0ff633d9557dfc72d870c3e6b8bff6b0bdb019442589",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "259",
+            "signature": "08cb0c399fc8c1a88238fa7c7e6515b92d9678e1c4f8cb64cc781eaf18fd025ba5fedaa9fb72e871838c7f7f937d551661252de152167055a47b6a7e1afde108",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "authority proof expired (999 < now)",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_authority_expired",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "117b6d04eb6dae7ee2e74e907a02b164cccb756eaf1336554821a4f649582ff6",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12",
+            "parent_hash": null,
+            "proof_hash": "dcf679320dd6d4ff5e1ff4a039c705195b6cb390862ca2e818c93186632e7c4c",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "259",
+            "signature": "f285843fe2f4d39372829d3f5e0a04c4f701e72e982d4c5c5f5b362110773caa30304e50ca03350a4b6045abccfedf001cfd9d403761995b7e7cb599bb57cc0a",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "authority proof signed by a key that is not the root",
+      "expected": {
+        "permit": false,
+        "reason": "consent required but absent, invalid, or revoked"
+      },
+      "name": "consent_grantor_authority_not_rooted",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "02d5e6b2ea80147c1c6bcda84522a9101fe083aa578d1c60fe1559232fa58b2e",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "57ebc60f339b1efc53d971f479fc79a08b20303f08ee5c781fc1fbc25ecd4191",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "259",
+            "signature": "0d00635245b9278cf45614cc397969071f9a53c7df7c7b5d6fff025464d84b3e1d05816de93287c789bd56b6cc738b01782bae0071616125436f58d0fe8c260e",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "grantor holds root-signed authority over the resource",
       "expected": {
         "permit": true,
         "reason": null
       },
-      "name": "consent_self_granted_by_actor",
+      "name": "consent_grantor_authority_ok",
+      "now": "1000",
+      "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+    },
+    {
+      "action": {
+        "actor_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+        "binding_hash": "b1f4a09cb498563a8bf54bebd68d455db056e6bea594f9021b179eeedfee2956",
+        "capability_proofs": [
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "0e66bc87c6fa17e482987ca0948e9320e2f8313736c562b8e773a2bdc3db7c70",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "3",
+            "signature": "541bc47a9c42665647f9687c05ebde34f00f75a142dc4fe3c1f09bc695de7de4fd44b35fb361fb044836caea2dca2cc122c49ec861bad8962b6422caf46da70f",
+            "subject_id": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "root",
+            "issuer_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+            "parent_hash": null,
+            "proof_hash": "10e6ae426031f0733eda80d7110639ae18cd1960b9f76c82e0681f24bcab7e92",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "263",
+            "signature": "4866546d6f65cc5d5cd6d2322e345c061180396ca5b393eee9234557ccdaaa387bed1ee0dc3fa9afa7f7d8b011c95e7b6d11844654e7edb2a0b0eaf01d267c05",
+            "subject_id": "0cc42263abfb754678ab60fc3511210608a4b3a64b996170d96b4c21eb3cecbc"
+          },
+          {
+            "epoch": "1",
+            "expiry": "18446744073709551615",
+            "issuer_kind": "delegated",
+            "issuer_pubkey": "eb2cf13bf7ae3a5f614168a1fb09272d39771ec4b8523727815e466caf8ee163",
+            "parent_hash": "10e6ae426031f0733eda80d7110639ae18cd1960b9f76c82e0681f24bcab7e92",
+            "proof_hash": "7c1b4d5a7e4c123c7a560c7a5e168fa1b6e8f177cf0a2fe27daf093d0d8e4438",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "rights": "259",
+            "signature": "d5d5be836b132f8c90dd25404ccd8067af55546f6a1fa6ca83806c39b9e0b2fc456536189b93b0c95d02aaa4235b5fb68f4430feb45b8870e61b48a42355f60f",
+            "subject_id": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765"
+          }
+        ],
+        "consent_proofs": [
+          {
+            "consent_id": "7ff5caa365253e0cb72c9d340d4726898c5fc699a104c99a11af96d17d958ef7",
+            "expires_at": "0",
+            "grantee": "b62e867fa2f33afe62d5d6b1642e1621d543307846b2a57b897e710919b76709",
+            "grantor": "6c8f8607dbe87077a62a2990ce07d94aaf749df76f87b98eb786a6d10f030765",
+            "grantor_pubkey": "17cb79fb2b4120f2b1ec65e4198d6e08b28e813feb01e4a400839b85e18080ce",
+            "nonce": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e",
+            "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+            "revocable": true,
+            "rights": "3",
+            "signature": "ec56b11cd40a2d2936f5765f02f45bdde1a6fec4a90e7046e83bfe53f715176bfb53676a5816412271fca341102b173e4961f937f9851d37d6dff162ee0a0003"
+          }
+        ],
+        "min_epoch": "1",
+        "nonce": "07070707070707070707070707070707",
+        "required_rights": "3",
+        "requires_consent": true,
+        "resource_hash": "70d60489f97b1a7064cf8b4668a83601dba6d203901a7c77c41a6d94d28194b1",
+        "revocation_proofs": [],
+        "timestamp": "1000"
+      },
+      "category": "consent",
+      "description": "grantor authority chains root -> mid -> grantor",
+      "expected": {
+        "permit": true,
+        "reason": null
+      },
+      "name": "consent_grantor_authority_via_delegation",
       "now": "1000",
       "root_pubkey": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
     },

@@ -82,7 +82,7 @@ Rust-side behaviours (not Python/Go divergences, but surprising; observed from r
   Safe direction, but possibly unintended (`multi_actor_caps_*`).
 * R4. A valid root-signed revocation of ANY bundled cap denies the request, even one outside the
   actor's chain (`revoke_unrelated_bundle_cap`). Future-dated `revoked_at` also revokes.
-* R5. Consent has no grantor/grantee separation check: actor can self-grant (`consent_self_granted_by_actor` -> Permit).
+* R5. **FIXED** together with the consent trust anchor: the grantor must differ from the actor AND hold root-chained authority (RIGHT_CONSENT_GRANT) over the resource; 8 new consent cases; `consent_self_granted_by_actor` flipped Permit -> Deny. Was: consent has no grantor/grantee separation check: actor can self-grant (`consent_self_granted_by_actor` -> Permit).
   The TCB docs acknowledge `requires_consent` is adapter-set; this is the grantor-identity gap.
 * R6. TCB is stateless: identical sealed action replays -> Permit twice (`replay_identical_action_twice`).
   Replay protection lives only in callers (Python spent-store).

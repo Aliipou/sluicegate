@@ -58,7 +58,14 @@ def ts(n: int | str) -> datetime:
 def test_fixture_integrity():
     # honest bundle permits, and fixture file is the expected size/shape
     assert BY_NAME["honest_chain2"]["expected"]["permit"] is True
-    assert len(FIX["cases"]) == 358
+    assert len(FIX["cases"]) == 366
+    # consent trust anchor (finding R5 + self-signed consent): Rust denies consents whose grantor lacks root authority
+    for n in ("consent_self_granted_by_actor", "consent_grantor_no_authority", "consent_grantor_authority_wrong_resource",
+              "consent_grantor_authority_no_grant_right", "consent_grantor_authority_not_covering_rights",
+              "consent_grantor_authority_expired", "consent_grantor_authority_not_rooted"):
+        assert BY_NAME[n]["expected"]["permit"] is False, n
+    for n in ("consent_required_valid", "consent_grantor_authority_ok", "consent_grantor_authority_via_delegation"):
+        assert BY_NAME[n]["expected"]["permit"] is True, n
     assert len(cases("attenuation_sweep")) == 256
 
 
