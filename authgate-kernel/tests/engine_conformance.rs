@@ -196,6 +196,21 @@ fn oracle_consent_valid(c: &ConsentRecord, actor: [u8; 32], res: [u8; 32], req: 
     }
 }
 
+/// Independent oracle for the consent trust anchor: grantor != actor, and a bundled proof for the grantor over the SAME resource
+/// carries RIGHT_CONSENT_GRANT, covers the consent's rights, and chains to the root (the chain walk below, not dag.rs).
+fn oracle_grantor_authorised(c: &ConsentRecord, a: &CanonicalAction, root: &VerifyingKey, now: u64) -> bool {
+    if c.grantor == a.actor_id {
+        return false;
+    }
+    a.capability_proofs.iter().any(|g| {
+        g.subject_id == c.grantor
+            && g.resource_hash == c.resource_hash
+            && g.rights & RIGHT_CONSENT_GRANT != 0
+            && g.rights & c.rights == c.rights
+            && oracle_chain(g, &a.capability_proofs, root, a.min_epoch, now)
+    })
+}
+
 fn content_hash(p: &CapabilityProof) -> [u8; 32] {
     let mut z = p.clone();
     z.proof_hash = [0; 32];
@@ -288,7 +303,7 @@ fn to_lean(a: &CanonicalAction, root: &VerifyingKey, now: u64) -> lean::Action {
         consents: a
             .consent_proofs
             .iter()
-            .map(|c| lean::Consent { id: c.consent_id, valid: oracle_consent_valid(c, a.actor_id, a.resource_hash, a.required_rights, now), revocable: c.revocable })
+            .map(|c| lean::Consent { id: c.consent_id, valid: oracle_consent_valid(c, a.actor_id, a.resource_hash, a.required_rights, now) && oracle_grantor_authorised(c, a, root, now), revocable: c.revocable })
             .collect(),
         binding_ok: oracle_binding(a),
     }
@@ -382,7 +397,7 @@ enum Extra { None, GoodAfter, BadResAfter, BadResBefore }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum CapRev { None, ForgedLeaf, ValidLeaf, ValidOther }
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Cons { None, ValidRev, ValidNonRev, Expired, BadSig, WrongGrantee, Boundary, BadId, WrongRights, WrongRes }
+enum Cons { None, ValidRev, ValidNonRev, Expired, BadSig, WrongGrantee, Boundary, BadId, WrongRights, WrongRes, NoAuthority, AuthWrongRes, AuthNoRight, AuthNoCover, AuthUnchained, AuthExpired }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ConsRev { None, Forged, Valid }
 
@@ -482,6 +497,22 @@ fn build(s: &Sc) -> CanonicalAction {
 
     let mut cons = vec![];
     let all = REQ | RIGHT_NETWORK;
+    // Root-signed authority for the grantor to grant consent (the trust anchor); variants withhold or weaken it.
+    let gsub = sha(&grantor.verifying_key().to_bytes());
+    let auth: Option<CapabilityProof> = match s.cons {
+        Cons::None | Cons::NoAuthority => None,
+        Cons::AuthWrongRes => Some(root_cap(&root, gsub, BADRES, all | RIGHT_CONSENT_GRANT, 5000, 9)),
+        Cons::AuthNoRight => Some(root_cap(&root, gsub, RES, all, 5000, 9)),
+        Cons::AuthNoCover => Some(root_cap(&root, gsub, RES, RIGHT_READ | RIGHT_CONSENT_GRANT, 5000, 9)),
+        // looks perfect but is signed by a key the root never used: does NOT chain to the root key
+        Cons::AuthUnchained => Some(root_cap(&attacker, gsub, RES, all | RIGHT_CONSENT_GRANT, 5000, 9)),
+        // chains to the root but expired (999 < now = 1000)
+        Cons::AuthExpired => Some(root_cap(&root, gsub, RES, all | RIGHT_CONSENT_GRANT, 999, 9)),
+        _ => Some(root_cap(&root, gsub, RES, all | RIGHT_CONSENT_GRANT, 5000, 9)),
+    };
+    if let (Some(g), false) = (auth, s.actor == Actor::EmptyBundle) {
+        a_caps_push(&mut caps, g);
+    }
     match s.cons {
         Cons::None => {}
         Cons::ValidRev => cons.push(sign_consent(consent(&grantor, actor, RES, all, 5000, true, 1), &grantor)),
@@ -492,6 +523,9 @@ fn build(s: &Sc) -> CanonicalAction {
         Cons::WrongGrantee => cons.push(sign_consent(consent(&grantor, [0x55; 32], RES, all, 5000, true, 6), &grantor)),
         Cons::WrongRights => cons.push(sign_consent(consent(&grantor, actor, RES, RIGHT_READ, 5000, true, 8), &grantor)),
         Cons::WrongRes => cons.push(sign_consent(consent(&grantor, actor, BADRES, all, 5000, true, 9), &grantor)),
+        Cons::NoAuthority | Cons::AuthWrongRes | Cons::AuthNoRight | Cons::AuthNoCover | Cons::AuthUnchained | Cons::AuthExpired => {
+            cons.push(sign_consent(consent(&grantor, actor, RES, all, 5000, true, 10), &grantor))
+        }
         Cons::BadId => {
             let mut c = consent(&grantor, actor, RES, all, 5000, true, 7);
             c.consent_id[0] ^= 1;
@@ -528,6 +562,10 @@ fn build(s: &Sc) -> CanonicalAction {
     a
 }
 
+fn a_caps_push(caps: &mut Vec<CapabilityProof>, g: CapabilityProof) {
+    caps.push(g);
+}
+
 fn scenarios() -> Vec<Sc> {
     use Chain::*;
     let chains = [DirectOk, DirectBadSig, DelegOk, DelegBadLeafSig, DelegParentMissing, DelegEscalation, DelegParentEpochLow, DelegParentBadSig, DelegParentExpired, DelegParentNoDelegate];
@@ -552,7 +590,7 @@ fn scenarios() -> Vec<Sc> {
                         let conss: &[Cons] = if !clean {
                             &[Cons::None]
                         } else if req_consent {
-                            &[Cons::None, Cons::ValidRev, Cons::ValidNonRev, Cons::Expired, Cons::BadSig, Cons::WrongGrantee, Cons::Boundary, Cons::BadId, Cons::WrongRights, Cons::WrongRes]
+                            &[Cons::None, Cons::ValidRev, Cons::ValidNonRev, Cons::Expired, Cons::BadSig, Cons::WrongGrantee, Cons::Boundary, Cons::BadId, Cons::WrongRights, Cons::WrongRes, Cons::NoAuthority, Cons::AuthWrongRes, Cons::AuthNoRight, Cons::AuthNoCover, Cons::AuthUnchained, Cons::AuthExpired]
                         } else {
                             &[Cons::None, Cons::ValidRev]
                         };
@@ -634,7 +672,7 @@ fn engine_conformance_random_multifault() {
     };
     let pick = |r: u64, n: usize| (r % n as u64) as usize;
     let chains = [Chain::DirectOk, Chain::DirectBadSig, Chain::DelegOk, Chain::DelegBadLeafSig, Chain::DelegParentMissing, Chain::DelegEscalation, Chain::DelegParentEpochLow, Chain::DelegParentBadSig, Chain::DelegParentExpired, Chain::DelegParentNoDelegate];
-    let conss = [Cons::None, Cons::ValidRev, Cons::ValidNonRev, Cons::Expired, Cons::BadSig, Cons::WrongGrantee, Cons::Boundary, Cons::BadId, Cons::WrongRights, Cons::WrongRes];
+    let conss = [Cons::None, Cons::ValidRev, Cons::ValidNonRev, Cons::Expired, Cons::BadSig, Cons::WrongGrantee, Cons::Boundary, Cons::BadId, Cons::WrongRights, Cons::WrongRes, Cons::NoAuthority, Cons::AuthWrongRes, Cons::AuthNoRight, Cons::AuthNoCover, Cons::AuthUnchained, Cons::AuthExpired];
     let n = 20000;
     for i in 0..n {
         let s = Sc {
@@ -648,7 +686,7 @@ fn engine_conformance_random_multifault() {
             extra: [Extra::None, Extra::GoodAfter, Extra::BadResAfter, Extra::BadResBefore][pick(next(), 4)],
             caprev: [CapRev::None, CapRev::ForgedLeaf, CapRev::ValidLeaf, CapRev::ValidOther][pick(next(), 4)],
             req_consent: next() % 2 == 0,
-            cons: conss[pick(next(), 10)],
+            cons: conss[pick(next(), conss.len())],
             consrev: [ConsRev::None, ConsRev::Forged, ConsRev::Valid][pick(next(), 3)],
         };
         let s = if s.cons == Cons::None { Sc { consrev: ConsRev::None, ..s } } else { s };
@@ -681,9 +719,46 @@ fn engine_conformance_anchor_cases() {
     deny(Sc { rights_ok: false, ..base }, "capability does not grant required rights");
     deny(Sc { caprev: CapRev::ValidLeaf, ..base }, "capability has been explicitly revoked");
     deny(Sc { cons: Cons::None, ..base }, "consent required but absent, invalid, or revoked");
+    // consent trust anchor: a well-formed, correctly signed consent is still denied unless its grantor holds root-chained authority
+    for kind in [Cons::NoAuthority, Cons::AuthWrongRes, Cons::AuthNoRight, Cons::AuthNoCover, Cons::AuthUnchained, Cons::AuthExpired] {
+        deny(Sc { cons: kind, ..base }, "consent required but absent, invalid, or revoked");
+    }
     deny(Sc { consrev: ConsRev::Valid, ..base }, "consent required but absent, invalid, or revoked");
     assert_eq!(gate.execute(&build(&Sc { consrev: ConsRev::Forged, ..base }), NOW), Decision::Permit);
     assert_eq!(gate.execute(&build(&Sc { cons: Cons::ValidNonRev, consrev: ConsRev::Valid, ..base }), NOW), Decision::Permit);
     assert_eq!(gate.execute(&build(&Sc { caprev: CapRev::ForgedLeaf, ..base }), NOW), Decision::Permit);
     assert_eq!(gate.execute(&build(&Sc { req_consent: false, cons: Cons::None, ..base }), NOW), Decision::Permit);
+}
+
+/// A grantor that IS the actor cannot consent, even holding root-chained consent authority (the scenario framework cannot
+/// express this: its actor identity is a fixed constant, not the hash of a key). Real gate vs the independent oracle.
+#[test]
+fn engine_conformance_self_grant_is_denied() {
+    let root = sk(1);
+    let me = sk(3);
+    let me_id = sha(&me.verifying_key().to_bytes());
+    let all = REQ | RIGHT_NETWORK;
+    let caps = vec![root_cap(&root, me_id, RES, all | RIGHT_CONSENT_GRANT, 5000, 9)];
+    let c = sign_consent(consent(&me, me_id, RES, all, 5000, true, 11), &me);
+    let mut a = CanonicalAction {
+        actor_id: me_id,
+        resource_hash: RES,
+        required_rights: REQ,
+        capability_proofs: caps,
+        revocation_proofs: vec![],
+        nonce: [9; 16],
+        timestamp: NOW,
+        min_epoch: MIN_EPOCH,
+        requires_consent: true,
+        consent_proofs: vec![c.clone()],
+        binding_hash: [0; 32],
+    };
+    a.binding_hash = a.compute_hash();
+    let rootvk = root.verifying_key();
+    // every other consent condition holds, so the ONLY thing standing between the actor and a Permit is grantor != actor
+    assert!(oracle_consent_valid(&c, me_id, RES, REQ, NOW));
+    assert!(oracle_chain(&a.capability_proofs[0], &a.capability_proofs, &rootvk, MIN_EPOCH, NOW));
+    assert!(!oracle_grantor_authorised(&c, &a, &rootvk, NOW));
+    let gate = CallGate::new(rootvk);
+    assert_eq!(gate.execute(&a, NOW), Decision::Deny { reason: "consent required but absent, invalid, or revoked" });
 }

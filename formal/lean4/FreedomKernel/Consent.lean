@@ -22,6 +22,7 @@ namespace FreedomKernel.Consent
 open FreedomKernel.Chain
 
 structure Record where
+  grantor     : Nat      -- identity of the consenting party (used by the engine's grantor-authority check)
   grantorIdOk : Bool
   grantee     : Nat
   resource    : Nat
@@ -123,25 +124,30 @@ theorem zero_expiry_never_expires (c : Record) (actor resource : Nat) (required 
     is exactly `verify_consent(..).is_ok()`; `revocable` and `id` are the record's. -/
 def toEngine (actor resource : Nat) (required : BitVec 64) (now : Nat) (c : Record) :
     FreedomKernel.Engine.Consent :=
-  { id := c.consentId, valid := valid c actor resource required now, revocable := c.revocable }
+  { id := c.consentId, valid := valid c actor resource required now, revocable := c.revocable,
+    grantor := c.grantor, resource := c.resource, rights := c.rights }
 
 /-- Bridge: if Engine's Layer-4 predicate accepts the engine-level consents built from records
     `rs`, then some actual record passed `verifyConsent` (so all conditions of
-    `verifyConsent_sound` hold) and is not (revocable and revoked). -/
-theorem consentOk_bridge (a : FreedomKernel.Engine.Action) (rs : List Record) (now : Nat)
+    `verifyConsent_sound` hold), is not (revocable and revoked), AND its grantor is authorised
+    (grantor differs from the actor; a bundled proof over the same resource carries the consent-grant
+    right, covers the consent's rights and chains to the root). -/
+theorem consentOk_bridge (chainOk : FreedomKernel.Engine.Cap → Bool)
+    (a : FreedomKernel.Engine.Action) (rs : List Record) (now : Nat)
     (hcs : a.consents = rs.map (toEngine a.actor a.resource a.required now))
     (hreq : a.requiresConsent = true)
-    (h : FreedomKernel.Engine.consentOk a = true) :
+    (h : FreedomKernel.Engine.consentOk chainOk a = true) :
     ∃ c ∈ rs, verifyConsent c a.actor a.resource a.required now = none ∧
-      ¬ (c.revocable = true ∧ FreedomKernel.Engine.revoked a c.consentId = true) := by
+      ¬ (c.revocable = true ∧ FreedomKernel.Engine.revoked a c.consentId = true) ∧
+      FreedomKernel.Engine.grantorAuthorised chainOk a (toEngine a.actor a.resource a.required now c) = true := by
   unfold FreedomKernel.Engine.consentOk at h
   simp only [Bool.or_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.and_eq_true,
     Bool.not_eq_true, Bool.and_eq_false_iff, hreq] at h
-  rcases h with h | ⟨k, hk, hv, hnr⟩
+  rcases h with h | ⟨k, hk, ⟨hv, hauth⟩, hnr⟩
   · simp at h
   · rw [hcs] at hk
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hk
-    refine ⟨c, hc, ?_, ?_⟩
+    refine ⟨c, hc, ?_, ?_, hauth⟩
     · simpa [toEngine, valid] using hv
     · rintro ⟨h1, h2⟩
       simp [toEngine, h1, h2] at hnr

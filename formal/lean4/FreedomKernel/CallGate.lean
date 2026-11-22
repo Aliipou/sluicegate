@@ -50,7 +50,7 @@ def verifyD (chainOk : Cap → Bool) (now : Nat) (a : Action) : Decision :=
       if (a.caps.any (·.subject == a.actor)) = false then .deny "capability not issued to this actor"
       else if (a.revs.any fun r => r.sigOk && a.caps.any (·.proofHash == r.target)) then
         .deny "capability has been explicitly revoked"
-      else if consentOk a = false then
+      else if consentOk chainOk a = false then
         .deny "consent required but absent, invalid, or revoked"
       else .permit
 
@@ -126,7 +126,7 @@ theorem verifyD_permit_iff (chainOk : Cap → Bool) (now : Nat) (a : Action) :
     generalize a.caps.isEmpty = e
     generalize (a.caps.any (·.subject == a.actor)) = anyA
     generalize (a.caps.any fun c => revoked a c.proofHash) = rv
-    generalize consentOk a = co
+    generalize consentOk chainOk a = co
     cases b1 <;> cases e <;> cases anyA <;> cases rv <;> cases co <;> simp
 
 /-! ### The gate -/
@@ -153,7 +153,11 @@ theorem execute_permit_sound (g : Gate) (a : Action) (now : Nat)
         g.chainOk c = true ∧ FreedomKernel.Chain.NoExcess a.required c.rights) ∧
     (∀ c ∈ a.caps, revoked a c.proofHash = false) ∧
     (a.requiresConsent = true →
-        ∃ k ∈ a.consents, k.valid = true ∧ ¬ (k.revocable = true ∧ revoked a k.id = true)) :=
+        ∃ k ∈ a.consents, k.valid = true ∧ ¬ (k.revocable = true ∧ revoked a k.id = true) ∧
+          k.grantor ≠ a.actor ∧
+          ∃ g' ∈ a.caps, g'.subject = k.grantor ∧ g'.resource = k.resource ∧
+            (g'.rights &&& CONSENT_GRANT) ≠ 0#64 ∧ FreedomKernel.Chain.NoExcess k.rights g'.rights ∧
+            g.chainOk g' = true) :=
   permit_sound g.chainOk now a ((execute_permit_iff g a now).mp h)
 
 /-- Deny is the complement: the gate denies exactly when Engine.verify is false. -/

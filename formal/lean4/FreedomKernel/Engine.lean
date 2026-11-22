@@ -24,6 +24,9 @@ structure Consent where
   id        : Nat
   valid     : Bool   -- verify_consent(...).is_ok(): actor/resource/rights/time/signature all fine
   revocable : Bool
+  grantor   : Nat    -- identity of the consenting party
+  resource  : Nat    -- the resource the consent covers
+  rights    : BitVec 64
 
 structure Rev where
   sigOk  : Bool      -- root signature verifies
@@ -49,10 +52,21 @@ def capOk (a : Action) (now : Nat) (chainOk : Cap → Bool) (c : Cap) : Bool :=
   c.resource == a.resource && decide (now ≤ c.expiry) && decide (a.minEpoch ≤ c.epoch)
     && chainOk c && ((c.rights &&& a.required) == a.required)
 
+/-- `RIGHT_CONSENT_GRANT` (types.rs: `1 << 8`). -/
+def CONSENT_GRANT : BitVec 64 := 256#64
+
+/-- engine.rs `consent_grantor_authorised`: the trust anchor for consent. The grantor must differ from the actor and be the
+    subject of a bundled proof over the SAME resource that carries `RIGHT_CONSENT_GRANT`, holds every right the consent
+    grants, and chains to the root (`chainOk`). -/
+def grantorAuthorised (chainOk : Cap → Bool) (a : Action) (k : Consent) : Bool :=
+  k.grantor != a.actor &&
+    a.caps.any fun g => g.subject == k.grantor && g.resource == k.resource &&
+      (g.rights &&& CONSENT_GRANT) != 0#64 && ((g.rights &&& k.rights) == k.rights) && chainOk g
+
 /-- Layer 4. -/
-def consentOk (a : Action) : Bool :=
+def consentOk (chainOk : Cap → Bool) (a : Action) : Bool :=
   !a.requiresConsent ||
-    a.consents.any fun c => c.valid && !(c.revocable && revoked a c.id)
+    a.consents.any fun c => c.valid && grantorAuthorised chainOk a c && !(c.revocable && revoked a c.id)
 
 /-- engine.rs `verify`: true iff Decision::Permit. -/
 def verify (chainOk : Cap → Bool) (now : Nat) (a : Action) : Bool :=
@@ -60,7 +74,7 @@ def verify (chainOk : Cap → Bool) (now : Nat) (a : Action) : Bool :=
   (a.caps.filter (·.subject == a.actor)).all (capOk a now chainOk) &&
   (a.caps.any (·.subject == a.actor)) &&
   !(a.caps.any fun c => revoked a c.proofHash) &&
-  consentOk a
+  consentOk chainOk a
 
 /-- Permit => all of the guarantees below. -/
 theorem permit_sound (chainOk : Cap → Bool) (now : Nat) (a : Action)
@@ -72,7 +86,10 @@ theorem permit_sound (chainOk : Cap → Bool) (now : Nat) (a : Action)
         chainOk c = true ∧ NoExcess a.required c.rights) ∧
     (∀ c ∈ a.caps, revoked a c.proofHash = false) ∧
     (a.requiresConsent = true →
-        ∃ k ∈ a.consents, k.valid = true ∧ ¬ (k.revocable = true ∧ revoked a k.id = true)) := by
+        ∃ k ∈ a.consents, k.valid = true ∧ ¬ (k.revocable = true ∧ revoked a k.id = true) ∧
+          k.grantor ≠ a.actor ∧
+          ∃ g ∈ a.caps, g.subject = k.grantor ∧ g.resource = k.resource ∧ (g.rights &&& CONSENT_GRANT) ≠ 0#64 ∧
+            NoExcess k.rights g.rights ∧ chainOk g = true) := by
   unfold verify at h
   simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, List.any_eq_true,
     List.mem_filter, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true] at h
@@ -98,11 +115,20 @@ theorem permit_sound (chainOk : Cap → Bool) (now : Nat) (a : Action)
     unfold consentOk at hcons
     simp only [Bool.or_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.and_eq_true,
       Bool.not_eq_true, Bool.and_eq_false_iff] at hcons
-    rcases hcons with hn | ⟨k, hk, hv, hnr⟩
+    rcases hcons with hn | ⟨k, hk, ⟨hv, hauth⟩, hnr⟩
     · simp [hreq] at hn
-    · refine ⟨k, hk, hv, ?_⟩
-      rintro ⟨h1, h2⟩
-      simp [h1, h2] at hnr
+    · unfold grantorAuthorised at hauth
+      simp only [Bool.and_eq_true, List.any_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, decide_eq_true_eq] at hauth
+      obtain ⟨hne, g, hg, ⟨⟨⟨⟨hgs, hgr⟩, hright⟩, hcover⟩, hchain⟩⟩ := hauth
+      refine ⟨k, hk, hv, ?_, hne, g, hg, hgs, hgr, ?_, ?_, hchain⟩
+      · rintro ⟨h1, h2⟩
+        simp [h1, h2] at hnr
+      · exact hright
+      · apply noExcess_of_bits
+        intro i hi hbit
+        have h1 := congrArg (fun x : BitVec 64 => x.getLsbD i) hcover
+        simp only [BitVec.getLsbD_and, hbit, Bool.and_true] at h1
+        exact h1
 
 /-- Bridge to dag.rs: any chain accepted by `Chain.walk` (the model of validate_chain) is rooted,
     attenuated (leaf rights ⊆ root rights), same-resource, within the epoch / depth bounds, and the leaf and

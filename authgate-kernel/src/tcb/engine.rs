@@ -20,7 +20,8 @@ use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 #[cfg(kani)]
 use crate::tcb::kani_crypto::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
-use crate::tcb::types::{CanonicalAction, Decision, RevocationProof};
+use crate::tcb::consent::ConsentRecord;
+use crate::tcb::types::{CanonicalAction, Decision, RevocationProof, RIGHT_CONSENT_GRANT};
 use crate::tcb::dag::validate_chain;
 
 /// Verify an action. Stateless — no global state, no side effects.
@@ -119,6 +120,11 @@ pub(crate) fn verify(
             if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_err() {
                 return false;
             }
+            // Trust anchor: a self-signed consent proves only that SOME key signed. The grantor must be a principal
+            // the root authorised to grant consent over this resource, and must not be the actor itself.
+            if !consent_grantor_authorised(c, action, root_key, now) {
+                return false;
+            }
             let revoked = c.revocable
                 && action.revocation_proofs.iter().any(|rev| {
                     rev.target_proof_hash == c.consent_id && verify_revocation_sig(rev, root_key)
@@ -131,6 +137,27 @@ pub(crate) fn verify(
     }
 
     Decision::Permit
+}
+
+/// The consent's grantor must (a) differ from the actor and (b) be the subject of a proof in the bundle that chains to the
+/// root key (valid, unexpired, epoch-current), covers the SAME resource, carries `RIGHT_CONSENT_GRANT`, and holds every right
+/// the consent grants (a grantor cannot consent to more than it holds).
+fn consent_grantor_authorised(
+    c: &ConsentRecord,
+    action: &CanonicalAction,
+    root_key: &VerifyingKey,
+    now: u64,
+) -> bool {
+    if c.grantor == action.actor_id {
+        return false;
+    }
+    action.capability_proofs.iter().any(|g| {
+        g.subject_id == c.grantor
+            && g.resource_hash == c.resource_hash
+            && (g.rights & RIGHT_CONSENT_GRANT) != 0
+            && (g.rights & c.rights) == c.rights
+            && validate_chain(g, &action.capability_proofs, root_key, action.min_epoch, now).is_ok()
+    })
 }
 
 fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {

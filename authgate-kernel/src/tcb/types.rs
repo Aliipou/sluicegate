@@ -21,6 +21,8 @@ pub const RIGHT_SPAWN: Rights          = 1 << 4;
 pub const RIGHT_NETWORK: Rights        = 1 << 5;
 pub const RIGHT_MODEL_INVOKE: Rights   = 1 << 6;
 pub const RIGHT_POLICY_MODIFY: Rights  = 1 << 7;
+/// May grant consent over a resource: a `ConsentRecord`'s grantor must hold a root-chained proof carrying this right.
+pub const RIGHT_CONSENT_GRANT: Rights  = 1 << 8;
 
 /// Who issued this capability proof node.
 #[derive(Debug, Clone, PartialEq, Eq)]
