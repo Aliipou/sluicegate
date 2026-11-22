@@ -61,7 +61,7 @@ func TestClaimDefaultsMatchRust(t *testing.T) {
 
 // trust_domain / delegation_depth / trust_domains must survive a decode + re-encode round trip.
 func TestTrustDomainFieldsRoundTrip(t *testing.T) {
-	in := `{"registry":{"claims":[{"holder":{"name":"a","kind":"HUMAN"},"resource":{"name":"f","rtype":"file","trust_domain":"d1"},"can_read":true,"can_write":false,"can_delegate":false,"confidence":1,"trust_domain":"d1","delegation_depth":2}],"machine_owners":[],"trust_domains":[{"id":"d1","principals":["a"],"cross_domain_grants":[{"from_domain":"d1","to_domain":"d2","allowed_operations":["read"]}]}]},"action":{"action_id":"x","actor":{"name":"a","kind":"HUMAN"},"trust_domain":"d2","delegation_depth":1}}`
+	in := `{"registry":{"claims":[{"holder":{"name":"a","kind":"HUMAN"},"resource":{"name":"f","rtype":"file","trust_domain":"d1"},"can_read":true,"can_write":false,"can_delegate":false,"confidence":1,"trust_domain":"d1","delegation_depth":2}],"trust_domains":[{"id":"d1","principals":["a"],"cross_domain_grants":[{"from_domain":"d1","to_domain":"d2","allowed_operations":["read"]}]}]},"action":{"action_id":"x","actor":{"name":"a","kind":"HUMAN"},"trust_domain":"d2","delegation_depth":1}}`
 	var v VerifyInput
 	if err := json.Unmarshal([]byte(in), &v); err != nil {
 		t.Fatal(err)

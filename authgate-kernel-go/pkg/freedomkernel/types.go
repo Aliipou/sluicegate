@@ -55,8 +55,10 @@ type MachineOwnerWire struct {
 
 // OwnershipRegistryWire mirrors wire.rs OwnershipRegistryWire
 type OwnershipRegistryWire struct {
-	Claims        []ClaimWire        `json:"claims"`
-	MachineOwners []MachineOwnerWire `json:"machine_owners"`
+	// omitempty: a nil Go slice marshals to JSON null, which Rust's Vec fields reject (parse error -1);
+	// omitting lets serde apply its empty default.
+	Claims        []ClaimWire        `json:"claims,omitempty"`
+	MachineOwners []MachineOwnerWire `json:"machine_owners,omitempty"`
 	TrustDomains  []TrustDomainWire  `json:"trust_domains,omitempty"`
 }
 

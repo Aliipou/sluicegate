@@ -39,7 +39,8 @@ func Verify(registry OwnershipRegistryWire, action ActionWire) (*VerificationRes
 	var outBuf [C.FREEDOM_KERNEL_MAX_OUTPUT]C.char
 	rc := C.authgate_kernel_verify(inputC, C.size_t(len(inputJSON)), &outBuf[0], C.size_t(len(outBuf)))
 	if rc < 0 {
-		return nil, fmt.Errorf("C ABI error: %d", int(rc))
+		// On -1 the library writes {"error":"..."} into the output buffer; surface it.
+		return nil, fmt.Errorf("C ABI error: %d: %s", int(rc), C.GoString(&outBuf[0]))
 	}
 
 	var result VerificationResult
