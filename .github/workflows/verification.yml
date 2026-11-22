@@ -225,8 +225,16 @@ jobs:
           if cargo kani --no-default-features --harness full_leaf0 --solver cadical --default-unwind 34 > mutant.log 2>&1; then
             echo "MUTANT SURVIVED: harness still verifies with ${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
           else
-            echo "mutant ${{ matrix.name }} KILLED" | tee -a "$GITHUB_STEP_SUMMARY"
-            grep -E "Failed Checks|VERIFICATION" mutant.log | head -4 >> "$GITHUB_STEP_SUMMARY"
+            # Killed means: Kani ran the harness and reported a FAILED verification. A compile error also makes
+            # `cargo kani` exit non-zero, and must NOT count as a kill.
+            grep -E "Failed Checks|VERIFICATION:-" mutant.log | head -6 | tee -a "$GITHUB_STEP_SUMMARY"
+            if grep -q "VERIFICATION:- FAILED" mutant.log; then
+              echo "mutant ${{ matrix.name }} KILLED by a failed verification check" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "mutant ${{ matrix.name }}: cargo kani failed WITHOUT a verification verdict (build error?); not a kill"
+              tail -40 mutant.log
+              exit 1
+            fi
           fi
 
   go-port:
