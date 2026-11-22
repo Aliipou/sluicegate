@@ -1,5 +1,13 @@
 # Kani on the REAL `tcb::dag::validate_chain` - result 2026-11-22
 
+> **Update (same day, after the TCB tightening, CI run 44972106627 / mutants 44972730638):** `validate_chain` now also takes `now`, rejects any
+> expired chain node and requires `RIGHT_DELEGATE` of every parent. The harness asserts both (`cur.expiry >= now`, `p.rights & RIGHT_DELEGATE != 0`) and
+> **still verifies**: `full_leaf0` and `full_leaf1`, **388 checks, 0 failures**, both covers SATISFIED. The CI mutant gate was tightened to count a mutant
+> as killed only on `VERIFICATION:- FAILED`; **all 6 mutants are killed, each by exactly its own assertion**: no-attenuation -> `cur.rights & !p.rights == 0`,
+> no-binding -> `cur.issuer_pubkey == p.subject_id`, no-resource -> `cur.resource_hash == p.resource_hash`, no-epoch -> `cur.epoch >= min_epoch`,
+> no-expiry -> `cur.expiry >= now`, no-delegate-right -> `p.rights & RIGHT_DELEGATE != 0`. The obsolete symbolic-index and diagnostic harnesses
+> were removed from `dag_kani.rs` (they are in git history). Figures below (362 checks, 4 mutants) describe the first run, before the tightening.
+
 **Verdict: VERIFIED (bounded, crypto stubbed) by `full_leaf0` + `full_leaf1`, on a GitHub-hosted 16 GB runner.**
 Local 3.5 GB VM could never finish this (OOM x3); the proofs peak at ~6.8-7.0 GB RSS and take ~100-115 s.
 
