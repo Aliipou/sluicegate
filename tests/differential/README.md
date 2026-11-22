@@ -70,11 +70,11 @@ instead of being stopped by the canonical gate.
 
 Rust-side behaviours (not Python/Go divergences, but surprising; observed from real Rust output):
 
-* R1. Intermediate expiry is not checked and child expiry may exceed parent's (`dag.rs:~118`
+* R1. **FIXED** (`validate_chain` now takes `now` and rejects any expired chain node: "delegation chain node has expired"; fixtures regenerated). Was: intermediate expiry is not checked and child expiry may exceed parent's (`dag.rs:~118`
   `validate_chain` checks only epoch/sig/resource/rights per node; `engine.rs:~57` checks expiry on
   the leaf only). Fixtures `expiry_parent_expired_leaf_valid`, `expiry_child_outlives_parent_now_3000`
   -> Permit (also at now=3000 when the parent expired at 2000).
-* R2. `RIGHT_DELEGATE` is not enforced: a delegator whose proof lacks DELEGATE can delegate
+* R2. **FIXED** (a parent without RIGHT_DELEGATE is rejected: "delegation chain parent lacks the delegate right"; 28 sweep cases + `deleg_parent_lacks_delegate_right` flipped Permit -> Deny). Was: `RIGHT_DELEGATE` is not enforced: a delegator whose proof lacks DELEGATE can delegate
   (`deleg_parent_lacks_delegate_right` -> Permit; `dag.rs` attenuation check is a plain subset).
 * R3. ALL capabilities addressed to the actor must individually validate and each must cover
   `required_rights` (`engine.rs` loop over `subject_id == actor_id`). An actor holding a good
@@ -100,7 +100,8 @@ Python (`decision_os_min`) vs Rust:
   (`attenuation.py` `delegate`). No amplification (checked exhaustively, `test_python_never_amplifies_beyond_parent`),
   but no error either. Empty child: Rust Permit (required=0) vs Python `AttenuationError` (16 of 256 sweep cases).
 * D4-note. Python is stricter than Rust on expiry ceilings (clamps child to parent, refuses to mint
-  from an expired parent) - these are Python-better, i.e. R1 is a Rust gap relative to Python.
+  from an expired parent) - these were Python-better; Rust now enforces intermediate expiry too (R1 fixed).
+* D6. Python has no delegate-right concept: any holder of a tool can delegate it (`AuthorityGraph.delegate`). Rust now requires RIGHT_DELEGATE of every parent (R2 fixed), so for a parent lacking it Python mints a delegation that Rust denies (19 of the 256 sweep cases). Design difference (macaroon-style attenuation); not changed.
 * D5. Replay: only Python has a spent-set; see R6. No disagreement in the layering sense, but the
   Rust TCB alone does not stop replay.
 

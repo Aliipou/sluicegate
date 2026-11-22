@@ -78,24 +78,26 @@ def _py_delegate_permit(pmask: int, cmask: int) -> tuple[bool, str]:
     return ok, "minted"
 
 
-def test_attenuation_sweep_matches_rust_except_empty_child():
+def test_attenuation_sweep_matches_rust_except_empty_child_and_delegate_right():
     sweep = cases("attenuation_sweep")
-    diverging = []
+    empty_child, no_delegate_right = [], []
     for c in sweep:
         caps = c["action"]["capability_proofs"]
         parent, child = int(caps[0]["rights"]), int(caps[1]["rights"])
         rust = c["expected"]["permit"]
-        # Rust ground truth: permit iff child is a subset of parent
-        assert rust == (child & ~parent == 0), c["name"]
+        # Rust ground truth: permit iff child is a subset of parent AND the parent holds RIGHT_DELEGATE (bit 4).
+        assert rust == (child & ~parent == 0 and parent & 4 != 0), c["name"]
         py, why = _py_delegate_permit(parent, child)
         if py != rust:
-            diverging.append((c["name"], parent, child, rust, py, why))
-    # Pinned divergence: child with ZERO rights. Rust permits (required_rights=0 is
-    # vacuously covered); Python refuses to mint an empty delegation.
-    assert diverging, "expected the empty-child divergence to be observable"
-    assert all(child == 0 and rust is True and py is False for _, _, child, rust, py, _ in diverging), diverging
-    assert len(diverging) == 16  # one per parent mask
-    assert sum(1 for c in sweep if c["expected"]["permit"]) == 81  # 3^4 subset pairs
+            if child == 0 and rust is True and py is False:
+                empty_child.append(c["name"])  # Rust: required_rights=0 is vacuously covered; Python refuses an empty delegation
+            elif parent & 4 == 0 and child != 0 and rust is False and py is True:
+                no_delegate_right.append(c["name"])  # D6: Python has no delegate-right concept
+            else:
+                raise AssertionError((c["name"], parent, child, rust, py, why))
+    assert len(empty_child) == 8  # parents that hold the delegate right (and so permit an empty child in Rust)
+    assert len(no_delegate_right) == 19  # non-empty subsets of the 8 parents WITHOUT the delegate right
+    assert sum(1 for c in sweep if c["expected"]["permit"]) == 54  # was 81 before RIGHT_DELEGATE was enforced
 
 
 def test_python_never_amplifies_beyond_parent():
@@ -128,14 +130,15 @@ def test_python_overreach_is_clamped_not_rejected():
     assert not g.holds("B", "tool:x", now=BASE)
 
 
-def test_delegate_right_not_required_in_either_layer():
-    """Rust: parent lacking RIGHT_DELEGATE can still delegate (Permit).
-    Python: any holder can delegate (no delegate-right concept)."""
-    assert BY_NAME["deleg_parent_lacks_delegate_right"]["expected"]["permit"] is True
+def test_delegate_right_enforced_by_rust_python_has_no_such_concept():
+    """D6. Rust now REQUIRES RIGHT_DELEGATE of every parent (it did not before: finding R2).
+    Python still lets any holder of a tool delegate it (macaroon-style, no delegate-right concept)."""
+    r = BY_NAME["deleg_parent_lacks_delegate_right"]["expected"]
+    assert r["permit"] is False and r["reason"] == "delegation chain parent lacks the delegate right"
     g = AuthorityGraph(root_key=b"k" * 32)
     g.grant("A", "tool:r")
     g.delegate("A", "B", ["r"], now=BASE)
-    assert g.holds("B", "tool:r", now=BASE)
+    assert g.holds("B", "tool:r", now=BASE)  # divergence: Python permits, Rust denies
 
 
 # --------------------------------------------------------------------------
@@ -169,14 +172,14 @@ def test_expiry_boundary_divergence():
 
 
 # --------------------------------------------------------------------------
-# 3. Expiry attenuation: Rust does not check child.expiry <= parent.expiry and
-#    does not check intermediate expiry. Python clamps / refuses.
+# 3. Intermediate expiry. FIXED in Rust (finding R1): every chain node must be unexpired. Python also clamps/refuses.
 # --------------------------------------------------------------------------
-def test_child_expiry_may_outlive_parent_in_rust_but_not_python():
+def test_expired_parent_denied_in_both_layers():
+    """FIXED in Rust (finding R1): an expired intermediate / root grant no longer authorises its children."""
     rust_3000 = BY_NAME["expiry_child_outlives_parent_now_3000"]
     caps = rust_3000["action"]["capability_proofs"]
     assert int(caps[0]["expiry"]) == 2000 and int(caps[1]["expiry"]) == 5000
-    assert rust_3000["expected"]["permit"] is True  # Rust: parent dead at t=3000, leaf alive -> Permit
+    assert rust_3000["expected"] == {"permit": False, "reason": "delegation chain node has expired"}
 
     g = AuthorityGraph(root_key=b"k" * 32)
     g.grant("root", "*")
@@ -184,12 +187,12 @@ def test_child_expiry_may_outlive_parent_in_rust_but_not_python():
     m = g.delegate("A", "B", ["r"], expires_at=ts(5000), now=BASE)
     assert m.expires_at() == ts(2000)  # clamped to the parent ceiling
     assert g.holds("B", "tool:r", now=ts(1000))
-    assert not g.holds("B", "tool:r", now=ts(3000))  # Python: authority dies with parent expiry
+    assert not g.holds("B", "tool:r", now=ts(3000))  # Python: authority dies with parent expiry; Rust now agrees
 
 
-def test_expired_parent_cannot_mint_in_python_but_rust_permits():
+def test_expired_parent_cannot_mint_in_either_layer():
     rust = BY_NAME["expiry_parent_expired_leaf_valid"]
-    assert rust["expected"]["permit"] is True  # parent exp 500 < now 1000, leaf FAR
+    assert rust["expected"] == {"permit": False, "reason": "delegation chain node has expired"}  # parent exp 500 < now 1000
     g = AuthorityGraph(root_key=b"k" * 32)
     g.grant("root", "*")
     g.delegate("root", "A", ["r"], expires_at=ts(500), now=BASE)

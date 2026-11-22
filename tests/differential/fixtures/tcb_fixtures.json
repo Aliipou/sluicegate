@@ -3695,8 +3695,8 @@
       "category": "attenuation",
       "description": "parent has no RIGHT_DELEGATE; child R subset",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "deleg_parent_lacks_delegate_right",
       "now": "1000",
@@ -3879,8 +3879,8 @@
       "category": "expiry_attenuation",
       "description": "parent expiry 500 < now, leaf FAR",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain node has expired"
       },
       "name": "expiry_parent_expired_leaf_valid",
       "now": "1000",
@@ -3977,8 +3977,8 @@
       "category": "expiry_attenuation",
       "description": "same bundle verified at now=3000 (parent dead, child live)",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain node has expired"
       },
       "name": "expiry_child_outlives_parent_now_3000",
       "now": "3000",
@@ -5775,8 +5775,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0000_child0000",
       "now": "1000",
@@ -6559,8 +6559,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0001_child0000",
       "now": "1000",
@@ -6608,8 +6608,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0001_child0001",
       "now": "1000",
@@ -7343,8 +7343,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0010_child0000",
       "now": "1000",
@@ -7441,8 +7441,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0010_child0010",
       "now": "1000",
@@ -8127,8 +8127,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0011_child0000",
       "now": "1000",
@@ -8176,8 +8176,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0011_child0001",
       "now": "1000",
@@ -8225,8 +8225,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0011_child0010",
       "now": "1000",
@@ -8274,8 +8274,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent0011_child0011",
       "now": "1000",
@@ -12047,8 +12047,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1000_child0000",
       "now": "1000",
@@ -12439,8 +12439,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1000_child1000",
       "now": "1000",
@@ -12831,8 +12831,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1001_child0000",
       "now": "1000",
@@ -12880,8 +12880,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1001_child0001",
       "now": "1000",
@@ -13223,8 +13223,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1001_child1000",
       "now": "1000",
@@ -13272,8 +13272,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1001_child1001",
       "now": "1000",
@@ -13615,8 +13615,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1010_child0000",
       "now": "1000",
@@ -13713,8 +13713,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1010_child0010",
       "now": "1000",
@@ -14007,8 +14007,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1010_child1000",
       "now": "1000",
@@ -14105,8 +14105,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1010_child1010",
       "now": "1000",
@@ -14399,8 +14399,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child0000",
       "now": "1000",
@@ -14448,8 +14448,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child0001",
       "now": "1000",
@@ -14497,8 +14497,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child0010",
       "now": "1000",
@@ -14546,8 +14546,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child0011",
       "now": "1000",
@@ -14791,8 +14791,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child1000",
       "now": "1000",
@@ -14840,8 +14840,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child1001",
       "now": "1000",
@@ -14889,8 +14889,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child1010",
       "now": "1000",
@@ -14938,8 +14938,8 @@
       "category": "attenuation_sweep",
       "description": "parent rights mask x child rights mask, required=child",
       "expected": {
-        "permit": true,
-        "reason": null
+        "permit": false,
+        "reason": "delegation chain parent lacks the delegate right"
       },
       "name": "sweep_parent1011_child1011",
       "now": "1000",
