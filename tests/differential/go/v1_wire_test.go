@@ -16,8 +16,8 @@
 //
 //	DT_GEN_BIN=D:/sg-target/debug/gen.exe CGO_ENABLED=0 go test -v ./...
 //
-// Known divergences are PINNED: tests pass while they are unchanged and fail if
-// one disappears (fixed) or a new one appears.
+// G1-G3 (FFI symbol/include mismatch, dropped trust_domain fields, wrong defaults) are FIXED;
+// these tests now guard against regressions of each.
 package differential
 
 import (
@@ -163,25 +163,16 @@ func TestV1GoRequestEncodingVsRust(t *testing.T) {
 			}
 		}
 	}
-	want := map[string]string{
-		"cross_domain_read_denied": "deny->PERMIT (FAIL-OPEN)",
-		"claim_defaults_omitted":   "permit->DENY (fail-closed)",
-	}
+	// G2 (trust_domain fields dropped, fail-open) and G3 (can_read/confidence defaults) were FIXED in
+	// authgate-kernel-go/pkg/freedomkernel/types.go: a request re-encoded through the Go structs must now be
+	// decided exactly like the original. ANY divergence is a regression.
 	for n, d := range diverge {
-		t.Logf("DIVERGENCE %-28s Rust(original request) vs Rust(Go re-encoded request): %s", n, d)
-		if want[n] != d {
-			t.Errorf("unexpected divergence %s: %s", n, d)
-		}
-	}
-	for n, d := range want {
-		if diverge[n] != d {
-			t.Errorf("pinned divergence %s (%s) no longer observed: update README", n, d)
-		}
+		t.Errorf("REGRESSION: %s: Rust(original request) vs Rust(Go re-encoded request): %s", n, d)
 	}
 }
 
 // 3. FFI contract ----------------------------------------------------------
-func TestFFIContractDivergence(t *testing.T) {
+func TestFFIContract(t *testing.T) {
 	goSrc, err := os.ReadFile("../../../authgate-kernel-go/pkg/freedomkernel/verify.go")
 	if err != nil {
 		t.Fatal(err)
@@ -205,16 +196,19 @@ func TestFFIContractDivergence(t *testing.T) {
 		}
 	}
 	t.Logf("Go calls (missing from Rust exports): %v ; Rust exports: %v", missing, exported)
-	// PINNED DIVERGENCE: Go (and include/freedom_kernel.h) use freedom_kernel_verify;
-	// Rust ffi.rs exports authgate_kernel_verify. The CGO build cannot link.
-	if len(missing) != 1 || missing[0] != "freedom_kernel_verify" {
-		t.Errorf("symbol-mismatch divergence changed: %v", missing)
+	// G1 FIXED: every symbol the Go code calls must be exported by Rust's ffi.rs.
+	if len(missing) != 0 {
+		t.Errorf("Go calls symbols that Rust does not export: %v", missing)
 	}
-	// PINNED DIVERGENCE: #cgo CFLAGS include dir does not exist.
+	// ... and the #cgo CFLAGS include dir must exist.
 	m := regexp.MustCompile(`-I(\S+)`).FindStringSubmatch(string(goSrc))
-	dir := filepath.Join("../../../authgate-kernel-go/pkg/freedomkernel", m[1])
-	if _, err := os.Stat(dir); err == nil {
-		t.Errorf("include dir %s now exists: pinned divergence fixed, update README", dir)
+	if m == nil {
+		t.Fatal("no -I flag in the cgo preamble")
+	}
+	pkg := "../../../authgate-kernel-go/pkg/freedomkernel"
+	dir := strings.Replace(m[1], "${SRCDIR}", pkg, 1)
+	if _, err := os.Stat(filepath.Join(dir, "freedom_kernel.h")); err != nil {
+		t.Errorf("cgo include dir %s has no freedom_kernel.h: %v", dir, err)
 	}
 }
 

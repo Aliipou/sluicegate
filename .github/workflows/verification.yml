@@ -220,3 +220,32 @@ jobs:
             echo "mutant ${{ matrix.name }} KILLED" | tee -a "$GITHUB_STEP_SUMMARY"
             grep -E "Failed Checks|VERIFICATION" mutant.log | head -4 >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  go-port:
+    # Go port: the cgo layer must LINK against the Rust cdylib (it never did: wrong symbol and include path),
+    # decode requests like Rust does (trust_domain fields, serde defaults), and agree with the Rust engine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Build the Rust shared library and the differential oracle
+        run: |
+          cargo build --release --lib --no-default-features --manifest-path authgate-kernel/Cargo.toml
+          cargo build --release --manifest-path tests/differential/rust-gen/Cargo.toml
+          ls authgate-kernel/target/release | grep -i authgate_kernel || ls target/release | grep -i authgate_kernel || true
+      - name: Go port end-to-end through the C ABI (cgo)
+        working-directory: authgate-kernel-go
+        run: |
+          LIB="$GITHUB_WORKSPACE/authgate-kernel/target/release"
+          [ -d "$LIB" ] || LIB="$GITHUB_WORKSPACE/target/release"
+          export CGO_ENABLED=1 CGO_LDFLAGS="-L$LIB -lauthgate_kernel" LD_LIBRARY_PATH="$LIB"
+          go vet ./...
+          go test -v ./...
+      - name: Differential tests (Go request encoding vs live Rust oracle, FFI contract)
+        working-directory: tests/differential/go
+        run: |
+          GEN=$(ls "$GITHUB_WORKSPACE"/tests/differential/rust-gen/target/release/gen 2>/dev/null || ls "$GITHUB_WORKSPACE"/target/release/gen)
+          CGO_ENABLED=0 GOFLAGS=-mod=mod DT_GEN_BIN="$GEN" go test -v ./...

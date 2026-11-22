@@ -73,7 +73,7 @@ extern "C" {
  *           -1  parse / runtime error (output_buf contains {"error":"..."})
  *           -2  invalid input: null pointer, input_len > MAX, or invalid UTF-8
  */
-int32_t freedom_kernel_verify(
+int32_t authgate_kernel_verify(
     const char *input_buf,
     size_t      input_len,
     char       *output_buf,
@@ -89,7 +89,12 @@ int32_t freedom_kernel_verify(
  * @param out_len  Size of out_buf in bytes
  * @return 0 on success, -2 on null pointer
  */
-int32_t freedom_kernel_pubkey(char *out_buf, size_t out_len);
+int32_t authgate_kernel_pubkey(char *out_buf, size_t out_len);
+
+/* The shared library exports authgate_kernel_*. The old freedom_kernel_* names never existed as symbols;
+ * these macros keep C code written against the old header compiling. */
+#define freedom_kernel_verify authgate_kernel_verify
+#define freedom_kernel_pubkey authgate_kernel_pubkey
 
 #ifdef __cplusplus
 }

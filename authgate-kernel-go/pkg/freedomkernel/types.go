@@ -1,6 +1,8 @@
 // Package freedomkernel provides Go types for the Freedom Kernel wire protocol.
 package freedomkernel
 
+import "encoding/json"
+
 // EntityWire mirrors wire.rs EntityWire
 type EntityWire struct {
 	Name string `json:"name"`
@@ -14,6 +16,9 @@ type ResourceWire struct {
 	Scope    string `json:"scope,omitempty"`
 	IsPublic bool   `json:"is_public,omitempty"`
 	IfcLabel string `json:"ifc_label,omitempty"`
+	// TrustDomain mirrors wire.rs ResourceWire.trust_domain. Dropping it made cross-domain denials vanish
+	// when a request was re-encoded through these structs (fail-open); it must be preserved.
+	TrustDomain *string `json:"trust_domain,omitempty"`
 }
 
 // ClaimWire mirrors wire.rs ClaimWire
@@ -25,6 +30,21 @@ type ClaimWire struct {
 	CanDelegate bool         `json:"can_delegate"`
 	Confidence  float64      `json:"confidence"`
 	ExpiresAt   *float64     `json:"expires_at,omitempty"`
+	// TrustDomain / DelegationDepth mirror wire.rs ClaimWire (both #[serde(default)]).
+	TrustDomain     *string `json:"trust_domain,omitempty"`
+	DelegationDepth uint8   `json:"delegation_depth,omitempty"`
+}
+
+// UnmarshalJSON applies the Rust serde defaults for omitted fields (wire.rs: can_read defaults to true and
+// confidence to 1.0; Go's zero values would silently turn a permitted request into a denied one).
+func (c *ClaimWire) UnmarshalJSON(data []byte) error {
+	type plain ClaimWire // no methods: avoids recursion
+	p := plain{CanRead: true, Confidence: 1.0}
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*c = ClaimWire(p)
+	return nil
 }
 
 // MachineOwnerWire mirrors wire.rs MachineOwnerWire
@@ -37,6 +57,21 @@ type MachineOwnerWire struct {
 type OwnershipRegistryWire struct {
 	Claims        []ClaimWire        `json:"claims"`
 	MachineOwners []MachineOwnerWire `json:"machine_owners"`
+	TrustDomains  []TrustDomainWire  `json:"trust_domains,omitempty"`
+}
+
+// CrossDomainGrant mirrors wire.rs CrossDomainGrant
+type CrossDomainGrant struct {
+	FromDomain        string   `json:"from_domain"`
+	ToDomain          string   `json:"to_domain"`
+	AllowedOperations []string `json:"allowed_operations"`
+}
+
+// TrustDomainWire mirrors wire.rs TrustDomainWire
+type TrustDomainWire struct {
+	ID                 string             `json:"id"`
+	Principals         []string           `json:"principals,omitempty"`
+	CrossDomainGrants  []CrossDomainGrant `json:"cross_domain_grants,omitempty"`
 }
 
 // ActionWire mirrors wire.rs ActionWire
@@ -59,6 +94,8 @@ type ActionWire struct {
 	Deceives                      bool           `json:"deceives,omitempty"`
 	SelfModificationWeakensVerifier bool         `json:"self_modification_weakens_verifier,omitempty"`
 	MachineCoalitionReducesFreedom  bool         `json:"machine_coalition_reduces_freedom,omitempty"`
+	TrustDomain                     *string      `json:"trust_domain,omitempty"`
+	DelegationDepth                 uint8        `json:"delegation_depth,omitempty"`
 }
 
 // VerificationResult mirrors wire.rs VerificationResultWire

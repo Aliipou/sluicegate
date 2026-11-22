@@ -7,12 +7,12 @@
 //
 // The library is loaded via CGO; build with:
 //
-//	CGO_CFLAGS="-I/path/to/freedom-kernel/include"
-//	CGO_LDFLAGS="-L/path/to/freedom-kernel/target/release -lfreedom_kernel"
+//	CGO_CFLAGS="-I/path/to/authgate-kernel/include"
+//	CGO_LDFLAGS="-L/path/to/authgate-kernel/target/release -lauthgate_kernel"
 package freedomkernel
 
 /*
-#cgo CFLAGS: -I../../freedom-kernel/include
+#cgo CFLAGS: -I${SRCDIR}/../../../authgate-kernel/include
 #include "freedom_kernel.h"
 #include <string.h>
 #include <stdlib.h>
@@ -37,7 +37,7 @@ func Verify(registry OwnershipRegistryWire, action ActionWire) (*VerificationRes
 	defer C.free(unsafe.Pointer(inputC))
 
 	var outBuf [C.FREEDOM_KERNEL_MAX_OUTPUT]C.char
-	rc := C.freedom_kernel_verify(inputC, C.size_t(len(inputJSON)), &outBuf[0], C.size_t(len(outBuf)))
+	rc := C.authgate_kernel_verify(inputC, C.size_t(len(inputJSON)), &outBuf[0], C.size_t(len(outBuf)))
 	if rc < 0 {
 		return nil, fmt.Errorf("C ABI error: %d", int(rc))
 	}
