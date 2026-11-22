@@ -92,7 +92,7 @@ Python (`decision_os_min`) vs Rust:
 * D1. Expiry boundary off-by-one: Rust valid iff `expiry >= now`; Python expired iff `now >= expiry`
   (`attenuation.py:190,297,327`, `execute.py:206`, `sealed.py:217`). At `expiry == now` Rust Permit, Python
   deny. Fail-closed direction. Cases: `expiry_exp_equal_now`, `now_1000_expiry_1000`.
-* D2. Revocation does not cascade: `AuthorityGraph.revoke` (`attenuation.py:136-139`) edits only root grants;
+* D2. **FIXED** (decision-os-min branch `fix/revoke-cascade`; the test is now a regression guard). Was: revocation did not cascade: `AuthorityGraph.revoke` (`attenuation.py:136-139`) edits only root grants;
   macaroons already minted by the revoked delegator keep working (`holds(B)` stays True after
   `revoke(A)`). Rust denies when the parent proof is revoked (`revoke_parent_root_signed`). This is
   the security-relevant one (fail-open). Also there is no API to revoke a single macaroon.
@@ -106,18 +106,19 @@ Python (`decision_os_min`) vs Rust:
 
 Go port vs Rust:
 
-* G1. FFI link break: `verify.go:40` calls `C.freedom_kernel_verify`; `authgate-kernel/include/freedom_kernel.h:76`
+* G1. **FIXED** (header, cgo wrapper and include path now match the exported `authgate_kernel_*` symbols; CI job `go-port` links and runs it). Was: FFI link break: `verify.go:40` calls `C.freedom_kernel_verify`; `authgate-kernel/include/freedom_kernel.h:76`
   declares it; `authgate-kernel/src/ffi.rs:28` exports `authgate_kernel_verify`. The `#cgo CFLAGS`
   include path `-I../../freedom-kernel/include` (`verify.go:13`) does not exist.
   `CGO_ENABLED=1 go build ./...` fails: `fatal error: freedom_kernel.h: No such file or directory`.
   Net: the Go port cannot be built as shipped.
-* G2. Fail-open field loss: Go structs (`types.go`) lack `trust_domain` (resource, claim, action),
+* G2. **FIXED** (`types.go` now has the trust-domain fields; a re-encoded request is decided like the original; regression guard in `TestV1GoRequestEncodingVsRust`). Was: fail-open field loss: Go structs (`types.go`) lack `trust_domain` (resource, claim, action),
   `delegation_depth`, and registry `trust_domains`. A request re-encoded by Go drops them, and the
   Rust engine then permits what it denies: `cross_domain_read_denied` deny -> PERMIT.
   Unmarshal+Marshal of any request through Go silently strips the trust-domain boundary.
-* G3. Zero-value defaults differ: Rust serde defaults `can_read=true`, `confidence=1.0` when omitted;
+* G3. **FIXED** (`ClaimWire.UnmarshalJSON` applies the serde defaults). Was: zero-value defaults differ: Rust serde defaults `can_read=true`, `confidence=1.0` when omitted;
   Go decodes omitted fields as `false`/`0` and re-emits them explicitly, so a Rust-permitted request
   becomes denied (`claim_defaults_omitted`, fail-closed).
+* G5. **FIXED**, found by the new end-to-end test: a nil Go slice marshalled as `"machine_owners": null`, which Rust's `Vec` field rejects (every request without machine owners failed with -1). `omitempty` fixes it.
 * G4. Scope: Go has no TCB logic at all (no signature, epoch, chain, or consent checking).
 
 ## Caveats

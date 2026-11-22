@@ -200,9 +200,10 @@ def test_expired_parent_cannot_mint_in_python_but_rust_permits():
 # --------------------------------------------------------------------------
 # 4. Revocation of a delegator.
 #    Rust: root-signed revocation of the parent in the bundle -> Deny.
-#    Python: revoke() only edits root grants; already-minted macaroons survive.
+#    Python: FIXED (finding D2) - revoke() now cascades: a delegation stays live only while its minter still
+#    holds every tool it granted (decision-os-min branch fix/revoke-cascade). Both layers now deny.
 # --------------------------------------------------------------------------
-def test_revoking_delegator_does_not_cascade_in_python():
+def test_revoking_delegator_cascades_in_python():
     assert BY_NAME["revoke_parent_root_signed"]["expected"] == {
         "permit": False,
         "reason": "capability has been explicitly revoked",
@@ -213,8 +214,8 @@ def test_revoking_delegator_does_not_cascade_in_python():
     assert g.holds("B", "tool:r", now=BASE)
     g.revoke("A", "tool:r")
     assert not g.holds("A", "tool:r", now=BASE)  # delegator lost it ...
-    # DIVERGENCE (pinned): ... but the delegate still holds it.
-    assert g.holds("B", "tool:r", now=BASE)
+    # D2 fixed: ... and so does the delegate (it used to keep the authority: fail-open).
+    assert not g.holds("B", "tool:r", now=BASE)
 
 
 # --------------------------------------------------------------------------
