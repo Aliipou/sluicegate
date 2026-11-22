@@ -1,12 +1,17 @@
 //! Kani harnesses over the REAL `tcb::dag::validate_chain` (crypto stubbed, see kani_crypto.rs).
 //! Bounded: bundles of 2 proofs (leaf + one other; self-cycles possible) whose hashes/subjects/keys/resources are 32 copies of one symbolic
 //! byte (a sound restriction of the input space: other byte patterns are not covered); rights,
-//! epochs and min_epoch are fully symbolic u64. MAX_CHAIN_DEPTH is 2 in Kani builds (see dag.rs).
-//! Run (WSL): cargo kani --no-default-features --harness <name>
+//! epochs, expiries, `min_epoch` and `now` are fully symbolic u64. MAX_CHAIN_DEPTH is 2 in Kani builds (see dag.rs).
+//! Run (needs a runner with >= ~8 GB RAM): cargo kani --no-default-features --harness full_leaf0 --solver cadical --default-unwind 34
+//!
+//! The leaf index is a CONCRETE parameter (`full_leaf0` / `full_leaf1` together cover exactly the input space of a symbolic index):
+//! harnesses that picked the leaf with a symbolic `&all[li]` failed three assertions on this Kani/CBMC version for a reason that
+//! was not established (a single-node and a one-hop check with a concrete index passed), so they were removed. See
+//! status/KANI_REAL_DAG.md.
 #![allow(unused)]
 use crate::tcb::dag::{validate_chain, MAX_CHAIN_DEPTH};
 use crate::tcb::kani_crypto::{key_wellformed, sig_valid, Signature, VerifyingKey};
-use crate::tcb::types::{CapabilityProof, IssuerRef};
+use crate::tcb::types::{CapabilityProof, IssuerRef, RIGHT_DELEGATE};
 
 fn b32(v: u8) -> [u8; 32] {
     [v; 32]
@@ -37,11 +42,13 @@ fn rederive_and_assert(
     all: &[CapabilityProof; 2],
     root: &VerifyingKey,
     min_epoch: u64,
+    now: u64,
 ) -> usize {
     let mut cur = leaf;
     let mut hops = 0usize;
     loop {
         assert!(cur.epoch >= min_epoch);
+        assert!(cur.expiry >= now); // every node on the path is unexpired
         assert!(leaf.rights & !cur.rights == 0);
         match &cur.issuer {
             IssuerRef::Root => {
@@ -55,6 +62,7 @@ fn rederive_and_assert(
                 assert!(cur.resource_hash == p.resource_hash);
                 assert!(cur.issuer_pubkey == p.subject_id);
                 assert!(cur.rights & !p.rights == 0);
+                assert!(p.rights & RIGHT_DELEGATE != 0); // a parent may only delegate if it holds the delegate right
                 hops += 1;
                 assert!(hops <= MAX_CHAIN_DEPTH);
                 cur = p;
@@ -63,142 +71,32 @@ fn rederive_and_assert(
     }
 }
 
-/// SOUNDNESS on the real source: whenever validate_chain returns Ok, following the parent links finds
-/// a root, every hop passed epoch / signature / resource / binding / attenuation, and the leaf's
-/// rights are a subset of every node's on the path.
-#[kani::proof]
-#[kani::unwind(34)]
-fn real_validate_chain_ok_implies_valid_path() {
-    let all = [any_proof(), any_proof()];
-    let rk: u8 = kani::any();
-    let root = VerifyingKey(b32(rk));
-    let min_epoch: u64 = kani::any();
-    let li: usize = kani::any();
-    kani::assume(li < 2);
-    let leaf = &all[li];
-    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
-        rederive_and_assert(leaf, &all, &root, min_epoch);
-    }
-}
-
-/// NON-VACUITY: accepted chains of 0 and 1 hops are reachable (each cover must be SATISFIED).
-#[kani::proof]
-#[kani::unwind(34)]
-fn real_validate_chain_ok_reachable() {
-    let all = [any_proof(), any_proof()];
-    let rk: u8 = kani::any();
-    let root = VerifyingKey(b32(rk));
-    let min_epoch: u64 = kani::any();
-    let li: usize = kani::any();
-    kani::assume(li < 2);
-    let leaf = &all[li];
-    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
-        let h = rederive_and_assert(leaf, &all, &root, min_epoch);
-        kani::cover!(h == 0, "root leaf accepted");
-        kani::cover!(h == 1, "1-hop accepted");
-    }
-}
-
-// ---- Diagnostic harnesses (isolate which stub-dependent assertion of the full harness fails) ----
-
-/// One root node: if validate_chain accepts, the root-signature relation must hold for that node.
-#[kani::proof]
-#[kani::unwind(34)]
-fn diag_root_leaf_sig() {
-    let rk: u8 = kani::any();
-    let root = VerifyingKey(b32(rk));
-    let mut p = any_proof();
-    p.issuer = IssuerRef::Root;
-    let all = [p];
-    let min_epoch: u64 = kani::any();
-    if validate_chain(&all[0], &all, &root, min_epoch).is_ok() {
-        assert!(sig_valid(&root, &Signature(all[0].signature)));
-    }
-}
-
-/// Leaf delegated to a root parent (bundle of 2): on accept, the leaf's own signature relation and the
-/// issuer binding to SOME bundle proof it names must hold.
-#[kani::proof]
-#[kani::unwind(34)]
-fn diag_one_hop_sig_and_binding() {
-    let rk: u8 = kani::any();
-    let root = VerifyingKey(b32(rk));
-    let par: u8 = kani::any();
-    let mut leaf = any_proof();
-    leaf.issuer = IssuerRef::Delegated { parent_hash: b32(par) };
-    let mut parent = any_proof();
-    parent.issuer = IssuerRef::Root;
-    let all = [leaf, parent];
-    let min_epoch: u64 = kani::any();
-    if validate_chain(&all[0], &all, &root, min_epoch).is_ok() {
-        assert!(sig_valid(&VerifyingKey(all[0].issuer_pubkey), &Signature(all[0].signature)));
-        let named = all.iter().any(|p| p.proof_hash == b32(par) && all[0].issuer_pubkey == p.subject_id);
-        assert!(named);
-    }
-}
-
-/// Same input space as the full harness, but instead of asserting, ask Kani which situations are reachable
-/// when validate_chain returned Ok. Each cover is a separate question; SATISFIED = such an accepted input exists.
-#[kani::proof]
-#[kani::unwind(34)]
-fn diag_which_violation() {
-    let all = [any_proof(), any_proof()];
-    let rk: u8 = kani::any();
-    let root = VerifyingKey(b32(rk));
-    let min_epoch: u64 = kani::any();
-    let li: usize = kani::any();
-    kani::assume(li < 2);
-    let leaf = &all[li];
-    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
-        let mut cur = leaf;
-        let mut hops = 0usize;
-        loop {
-            match &cur.issuer {
-                IssuerRef::Root => {
-                    kani::cover!(hops == 0 && !sig_valid(&root, &Signature(cur.signature)), "ROOT-sig bad at 0 hops");
-                    kani::cover!(hops == 1 && !sig_valid(&root, &Signature(cur.signature)), "ROOT-sig bad at 1 hop");
-                    kani::cover!(hops == 0, "accepted root leaf (sanity)");
-                    break;
-                }
-                IssuerRef::Delegated { parent_hash } => {
-                    kani::cover!(hops == 0 && !sig_valid(&VerifyingKey(cur.issuer_pubkey), &Signature(cur.signature)), "DELEG-sig bad at hop 0");
-                    kani::cover!(hops == 1 && !sig_valid(&VerifyingKey(cur.issuer_pubkey), &Signature(cur.signature)), "DELEG-sig bad at hop 1");
-                    match all.iter().find(|p| p.proof_hash == *parent_hash) {
-                        Some(p) => {
-                            kani::cover!(hops == 0 && cur.issuer_pubkey != p.subject_id, "BINDING bad at hop 0");
-                            kani::cover!(hops == 1 && cur.issuer_pubkey != p.subject_id, "BINDING bad at hop 1");
-                            kani::cover!(hops == 1, "accepted chain reaches hop 1 as Delegated (3+ nodes visited)");
-                            hops += 1;
-                            if hops > 3 { break; }
-                            cur = p;
-                        }
-                        None => break,
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The full soundness property with a CONCRETE leaf index (tests the hypothesis that the failures of the
-/// symbolic-index harness are an aliasing artefact of `&all[li]` with symbolic `li`). leaf0 + leaf1 together
-/// cover exactly the input space of real_validate_chain_ok_implies_valid_path.
+/// SOUNDNESS on the real source, with a CONCRETE leaf index: whenever validate_chain returns Ok, following the parent
+/// links finds a root, every node passed epoch / expiry / signature / resource / binding / attenuation / delegate-right,
+/// and the leaf's rights are a subset of every node's on the path.
+/// NON-VACUITY: accepted chains of 0 and 1 hops must be reachable (each cover must be SATISFIED).
 fn full_with_leaf(li: usize) {
     let all = [any_proof(), any_proof()];
     let rk: u8 = kani::any();
     let root = VerifyingKey(b32(rk));
     let min_epoch: u64 = kani::any();
+    let now: u64 = kani::any();
     let leaf = &all[li];
-    if validate_chain(leaf, &all, &root, min_epoch).is_ok() {
-        let h = rederive_and_assert(leaf, &all, &root, min_epoch);
-        // NON-VACUITY: accepted chains of 0 and 1 hops must be reachable in every harness built on this.
+    if validate_chain(leaf, &all, &root, min_epoch, now).is_ok() {
+        let h = rederive_and_assert(leaf, &all, &root, min_epoch, now);
         kani::cover!(h == 0, "root leaf accepted");
         kani::cover!(h == 1, "1-hop chain accepted");
     }
 }
+
 #[kani::proof]
 #[kani::unwind(34)]
-fn full_leaf0() { full_with_leaf(0); }
+fn full_leaf0() {
+    full_with_leaf(0);
+}
+
 #[kani::proof]
 #[kani::unwind(34)]
-fn full_leaf1() { full_with_leaf(1); }
+fn full_leaf1() {
+    full_with_leaf(1);
+}

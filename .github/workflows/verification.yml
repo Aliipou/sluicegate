@@ -194,6 +194,12 @@ jobs:
           - name: no-epoch
             from: "if current.epoch < min_epoch {"
             to: "if false && current.epoch < min_epoch {"
+          - name: no-expiry
+            from: "if current.expiry < now {"
+            to: "if false && current.expiry < now {"
+          - name: no-delegate-right
+            from: "if (parent.rights & RIGHT_DELEGATE) == 0 {"
+            to: "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"
     steps:
       - uses: actions/checkout@v4
       - name: Install Kani 0.67.0

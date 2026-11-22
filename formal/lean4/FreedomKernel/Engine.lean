@@ -105,20 +105,21 @@ theorem permit_sound (chainOk : Cap → Bool) (now : Nat) (a : Action)
       simp [h1, h2] at hnr
 
 /-- Bridge to dag.rs: any chain accepted by `Chain.walk` (the model of validate_chain) is rooted,
-    attenuated (leaf rights ⊆ root rights), same-resource, and within the epoch / depth bounds. -/
-theorem chain_bridge (m : Nat) (n : Node) (rest : List Node) (r : Node) (h : Nat)
-    (hw : walk m 0 (n :: rest) = some (r, h)) :
+    attenuated (leaf rights ⊆ root rights), same-resource, within the epoch / depth bounds, and the leaf and
+    root grant are unexpired at `now`. -/
+theorem chain_bridge (m now : Nat) (n : Node) (rest : List Node) (r : Node) (h : Nat)
+    (hw : walk m now 0 (n :: rest) = some (r, h)) :
     r.isRoot = true ∧ NoExcess n.rights r.rights ∧ n.resource = r.resource ∧
-    m ≤ n.epoch ∧ m ≤ r.epoch ∧ h ≤ MAX_CHAIN_DEPTH := by
-  obtain ⟨a, b, c, d, e, f⟩ := walk_sound m (n :: rest) 0 n r h rfl hw
-  exact ⟨a, b, c, d, e, by omega⟩
+    m ≤ n.epoch ∧ m ≤ r.epoch ∧ h ≤ MAX_CHAIN_DEPTH ∧ now ≤ n.expiry ∧ now ≤ r.expiry := by
+  obtain ⟨a, b, c, d, e, f, g, i, _, _⟩ := walk_sound m now (n :: rest) 0 n r h rfl hw
+  exact ⟨a, b, c, d, e, by omega, g, i⟩
 
 /-- End to end: if `verify` permits and the chain predicate is realised by `walk`, then the leaf
     capability's rights are bounded by the root grant's rights AND cover the required rights. -/
 theorem permit_rights_bounded (chainOk : Cap → Bool) (now : Nat) (a : Action)
     (chains : Cap → List Chain.Node)
     (hreal : ∀ c, chainOk c = true → ∃ n rest r h, chains c = n :: rest ∧ n.rights = c.rights ∧
-        walk a.minEpoch 0 (n :: rest) = some (r, h))
+        walk a.minEpoch now 0 (n :: rest) = some (r, h))
     (hp : verify chainOk now a = true) :
     ∀ c ∈ a.caps, c.subject = a.actor →
       ∃ r : Node, r.isRoot = true ∧ NoExcess c.rights r.rights ∧ NoExcess a.required c.rights := by
@@ -126,7 +127,7 @@ theorem permit_rights_bounded (chainOk : Cap → Bool) (now : Nat) (a : Action)
   obtain ⟨_, _, hcap, _, _⟩ := permit_sound chainOk now a hp
   obtain ⟨_, _, _, hch, hreq⟩ := hcap c hc hs
   obtain ⟨n, rest, r, h, hcs, hn, hw⟩ := hreal c hch
-  obtain ⟨hr, hex, _⟩ := chain_bridge a.minEpoch n rest r h hw
+  obtain ⟨hr, hex, _⟩ := chain_bridge a.minEpoch now n rest r h hw
   exact ⟨r, hr, hn ▸ hex, hreq⟩
 
 end FreedomKernel.Engine

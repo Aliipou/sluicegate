@@ -203,11 +203,14 @@ fn content_hash(p: &CapabilityProof) -> [u8; 32] {
 }
 
 /// Independent chain walk (accept/reject only), 17-step fuel as in model_conformance.rs.
-fn oracle_chain(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, min_epoch: u64) -> bool {
+fn oracle_chain(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, min_epoch: u64, now: u64) -> bool {
     let mut cur = leaf;
     for _ in 0..17 {
         if cur.epoch < min_epoch {
             return false;
+        }
+        if cur.expiry < now {
+            return false; // every chain node must be unexpired
         }
         let key = match cur.issuer {
             IssuerRef::Root => Some(*root),
@@ -223,7 +226,7 @@ fn oracle_chain(leaf: &CapabilityProof, all: &[CapabilityProof], root: &Verifyin
                 let Some(p) = all.iter().find(|x| x.proof_hash == *parent_hash && content_hash(x) == x.proof_hash) else {
                     return false;
                 };
-                if cur.resource_hash != p.resource_hash || sha(&cur.issuer_pubkey) != p.subject_id || cur.rights & !p.rights != 0 {
+                if cur.resource_hash != p.resource_hash || sha(&cur.issuer_pubkey) != p.subject_id || cur.rights & !p.rights != 0 || p.rights & RIGHT_DELEGATE == 0 {
                     return false;
                 }
                 cur = p;
@@ -276,7 +279,7 @@ fn to_lean(a: &CanonicalAction, root: &VerifyingKey, now: u64) -> lean::Action {
                 rights: c.rights,
                 expiry: c.expiry,
                 epoch: c.epoch,
-                chain_ok: oracle_chain(c, &a.capability_proofs, root, a.min_epoch),
+                chain_ok: oracle_chain(c, &a.capability_proofs, root, a.min_epoch, now),
             })
             .collect(),
         revs: a.revocation_proofs.iter().map(|r| lean::Rev { sig_ok: oracle_rev_sig(r, root), target: r.target_proof_hash }).collect(),
@@ -299,7 +302,7 @@ enum Out {
     DenyChain,
 }
 
-const CHAIN_REASONS: [&str; 7] = [
+const CHAIN_REASONS: [&str; 9] = [
     "delegation chain depth limit exceeded",
     "delegation chain node epoch predates minimum required epoch",
     "root signature verification failed",
@@ -307,6 +310,8 @@ const CHAIN_REASONS: [&str; 7] = [
     "malformed issuer pubkey in proof",
     "parent proof not found in bundle",
     "delegation chain resource mismatch",
+    "delegation chain node has expired",
+    "delegation chain parent lacks the delegate right",
 ];
 
 /// engine.rs layer/ordering, evaluated over the Lean model's Bool-field structures.
@@ -367,7 +372,7 @@ fn classify(d: &Decision) -> Out {
 // ---------------------------------------------------------------- scenario space
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Chain { DirectOk, DirectBadSig, DelegOk, DelegBadLeafSig, DelegParentMissing, DelegEscalation, DelegParentEpochLow, DelegParentBadSig }
+enum Chain { DirectOk, DirectBadSig, DelegOk, DelegBadLeafSig, DelegParentMissing, DelegEscalation, DelegParentEpochLow, DelegParentBadSig, DelegParentExpired, DelegParentNoDelegate }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Actor { Match, Wrong, EmptyBundle }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -427,11 +432,15 @@ fn build(s: &Sc) -> CanonicalAction {
         }
         _ => {
             let mut prights = leaf_rights | RIGHT_DELEGATE;
+            if s.chain == Chain::DelegParentNoDelegate {
+                prights = leaf_rights & !RIGHT_DELEGATE; // parent lacks the delegate right
+            }
             if s.chain == Chain::DelegEscalation {
                 prights = (leaf_rights & !RIGHT_READ) | RIGHT_DELEGATE;
             }
             let pepoch = if s.chain == Chain::DelegParentEpochLow { MIN_EPOCH - 1 } else { 9 };
-            let mut parent = root_cap(&root, sha(&delegator.verifying_key().to_bytes()), res, prights, 5000, pepoch);
+            let pexpiry = if s.chain == Chain::DelegParentExpired { 999 } else { 5000 }; // 999 < now(1000): parent expired, leaf fine
+            let mut parent = root_cap(&root, sha(&delegator.verifying_key().to_bytes()), res, prights, pexpiry, pepoch);
             if s.chain == Chain::DelegParentBadSig {
                 parent.signature[0] ^= 1;
                 parent.proof_hash = [0; 32];
@@ -521,7 +530,7 @@ fn build(s: &Sc) -> CanonicalAction {
 
 fn scenarios() -> Vec<Sc> {
     use Chain::*;
-    let chains = [DirectOk, DirectBadSig, DelegOk, DelegBadLeafSig, DelegParentMissing, DelegEscalation, DelegParentEpochLow, DelegParentBadSig];
+    let chains = [DirectOk, DirectBadSig, DelegOk, DelegBadLeafSig, DelegParentMissing, DelegEscalation, DelegParentEpochLow, DelegParentBadSig, DelegParentExpired, DelegParentNoDelegate];
     let mut out = vec![];
     for &chain in &chains {
       for res_ok in [true, false] {
@@ -624,12 +633,12 @@ fn engine_conformance_random_multifault() {
         x.wrapping_mul(0x2545F4914F6CDD1D)
     };
     let pick = |r: u64, n: usize| (r % n as u64) as usize;
-    let chains = [Chain::DirectOk, Chain::DirectBadSig, Chain::DelegOk, Chain::DelegBadLeafSig, Chain::DelegParentMissing, Chain::DelegEscalation, Chain::DelegParentEpochLow, Chain::DelegParentBadSig];
+    let chains = [Chain::DirectOk, Chain::DirectBadSig, Chain::DelegOk, Chain::DelegBadLeafSig, Chain::DelegParentMissing, Chain::DelegEscalation, Chain::DelegParentEpochLow, Chain::DelegParentBadSig, Chain::DelegParentExpired, Chain::DelegParentNoDelegate];
     let conss = [Cons::None, Cons::ValidRev, Cons::ValidNonRev, Cons::Expired, Cons::BadSig, Cons::WrongGrantee, Cons::Boundary, Cons::BadId, Cons::WrongRights, Cons::WrongRes];
     let n = 20000;
     for i in 0..n {
         let s = Sc {
-            chain: chains[pick(next(), 8)],
+            chain: chains[pick(next(), chains.len())],
             res_ok: next() % 4 != 0,
             expiry: [5000, 1000, 999][pick(next(), 3)],
             epoch: [9, 5, 4][pick(next(), 3)],
@@ -665,6 +674,9 @@ fn engine_conformance_anchor_cases() {
     deny(Sc { actor: Actor::Wrong, ..base }, "capability not issued to this actor");
     deny(Sc { res_ok: false, ..base }, "capability resource mismatch");
     deny(Sc { expiry: 999, ..base }, "capability has expired");
+    // intermediate-node rules (previously unchecked): an expired parent and a parent without RIGHT_DELEGATE
+    deny(Sc { chain: Chain::DelegParentExpired, ..base }, "delegation chain node has expired");
+    deny(Sc { chain: Chain::DelegParentNoDelegate, ..base }, "delegation chain parent lacks the delegate right");
     deny(Sc { epoch: 4, ..base }, "capability epoch predates minimum required epoch");
     deny(Sc { rights_ok: false, ..base }, "capability does not grant required rights");
     deny(Sc { caprev: CapRev::ValidLeaf, ..base }, "capability has been explicitly revoked");

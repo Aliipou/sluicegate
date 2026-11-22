@@ -370,7 +370,7 @@ mod tcb_tests {
         let delegator_sk = random_key();
 
         // Parent grants READ|WRITE to delegator_sk's identity.
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
+        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // delegator_sk issues READ (subset) to ACTOR — valid.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
@@ -507,7 +507,7 @@ mod tcb_tests {
         child.signature = delegator_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
         // Bundle has no parent matching fake_parent_hash
-        let result = validate_chain(&child, &[child.clone()], &root_vk, EPOCH);
+        let result = validate_chain(&child, &[child.clone()], &root_vk, EPOCH, NOW);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("parent proof not found"));
     }
@@ -521,19 +521,20 @@ mod tcb_tests {
 
         let first_sk = random_key();
         let mut all_proofs = Vec::new();
-        let mut prev = make_root_proof(&root_sk, subject_id_of(&first_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+        // Every node carries RIGHT_DELEGATE so the walk reaches the depth limit (a parent without it is rejected first).
+        let mut prev = make_root_proof(&root_sk, subject_id_of(&first_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
         all_proofs.push(prev.clone());
         let mut current_sk = first_sk;
 
         for _ in 0..17u8 {
             let next_sk = random_key();
-            let next = make_delegated_proof(&current_sk, &prev, subject_id_of(&next_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+            let next = make_delegated_proof(&current_sk, &prev, subject_id_of(&next_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
             all_proofs.push(next.clone());
             prev = next;
             current_sk = next_sk;
         }
 
-        let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH);
+        let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH, NOW);
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("depth limit"));
     }
@@ -545,17 +546,17 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let first_sk = random_key();
         let mut all_proofs = Vec::new();
-        let mut prev = make_root_proof(&root_sk, subject_id_of(&first_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+        let mut prev = make_root_proof(&root_sk, subject_id_of(&first_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
         all_proofs.push(prev.clone());
         let mut current_sk = first_sk;
         for _ in 0..15u8 {
             let next_sk = random_key();
-            let next = make_delegated_proof(&current_sk, &prev, subject_id_of(&next_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+            let next = make_delegated_proof(&current_sk, &prev, subject_id_of(&next_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
             all_proofs.push(next.clone());
             prev = next;
             current_sk = next_sk;
         }
-        let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH);
+        let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH, NOW);
         assert!(result.is_ok(), "16-hop chain must pass: {:?}", result);
     }
 
@@ -597,7 +598,7 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let delegator_sk = random_key();
         // Root grants READ|WRITE to delegator_sk's identity.
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
+        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // delegator_sk issues READ to ACTOR.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
@@ -641,7 +642,7 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let delegator_sk = random_key();
         // Parent at epoch 0 — stale delegator that was revoked by epoch advancement.
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, 0);
+        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, 0);
         // Leaf at current epoch — but the chain link is stale.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
@@ -920,7 +921,7 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let delegator_sk = random_key();
         // Parent: subject is delegator's identity (not ACTOR) — filtered by L2
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // Child: subject is ACTOR — processed by L2
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
@@ -962,9 +963,9 @@ mod tcb_tests {
         let a_sk = random_key();
         let b_sk = random_key();
         // root grants READ|WRITE to A
-        let root_cap = make_root_proof(&root_sk, subject_id_of(&a_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
+        let root_cap = make_root_proof(&root_sk, subject_id_of(&a_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // A grants READ|WRITE to B
-        let a_cap = make_delegated_proof(&a_sk, &root_cap, subject_id_of(&b_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
+        let a_cap = make_delegated_proof(&a_sk, &root_cap, subject_id_of(&b_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // B grants READ to ACTOR
         let b_cap = make_delegated_proof(&b_sk, &a_cap, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![root_cap, a_cap, b_cap], MIN_EPOCH);

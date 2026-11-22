@@ -321,12 +321,12 @@ mod hardening_tests {
         let actor_sk = rk();
 
         let root_subject = if num_delegators > 0 { sid(&keys[0]) } else { ACTOR };
-        let mut proofs = vec![root_cap(root_sk, root_subject, RESOURCE, RIGHT_READ, EXPIRY, EPOCH)];
+        let mut proofs = vec![root_cap(root_sk, root_subject, RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH)];
 
         for i in 0..num_delegators {
             let parent = &proofs[i].clone();
             let subject = if i + 1 < num_delegators { sid(&keys[i + 1]) } else { sid(&actor_sk) };
-            let cap = delegated_cap(&keys[i], parent, subject, RIGHT_READ, EXPIRY, EPOCH);
+            let cap = delegated_cap(&keys[i], parent, subject, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
             proofs.push(cap);
         }
         (proofs, actor_sk)

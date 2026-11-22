@@ -46,6 +46,8 @@ enum Kind {
     Resource,
     Binding,
     Attenuation,
+    Expired,
+    NoDelegate,
 }
 
 fn kind_of(r: Result<(), &'static str>) -> Kind {
@@ -60,6 +62,8 @@ fn kind_of(r: Result<(), &'static str>) -> Kind {
         Err("delegation chain resource mismatch") => Kind::Resource,
         Err("issuer pubkey does not correspond to parent subject identity") => Kind::Binding,
         Err("attenuation violation: child rights exceed parent") => Kind::Attenuation,
+        Err("delegation chain node has expired") => Kind::Expired,
+        Err("delegation chain parent lacks the delegate right") => Kind::NoDelegate,
         Err(other) => panic!("unmapped validate_chain error: {other}"),
     }
 }
@@ -85,7 +89,7 @@ fn content_hash(p: &CapabilityProof) -> [u8; 32] {
 
 /// The model (mirror of spec_bundle.v `walk_h` with the id-validity condition, fuel = 17 - depth),
 /// written independently with an explicit fuel counter and index-based lookup.
-fn model(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, min_epoch: u64) -> Kind {
+fn model(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, min_epoch: u64, now: u64) -> Kind {
     let mut cur = leaf;
     let mut fuel = 17usize; // MAX_DEPTH + 1
     loop {
@@ -95,6 +99,9 @@ fn model(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, m
         fuel -= 1;
         if cur.epoch < min_epoch {
             return Kind::Epoch;
+        }
+        if cur.expiry < now {
+            return Kind::Expired; // every node must be unexpired (valid iff expiry >= now)
         }
         if !sig_ok(cur, root) {
             return Kind::Sig;
@@ -116,11 +123,17 @@ fn model(leaf: &CapabilityProof, all: &[CapabilityProof], root: &VerifyingKey, m
                 if cur.rights & !p.rights != 0 {
                     return Kind::Attenuation;
                 }
+                if p.rights & RIGHT_DELEGATE == 0 {
+                    return Kind::NoDelegate; // a parent must hold the delegate right
+                }
                 cur = p;
             }
         }
     }
 }
+
+const NOW: u64 = 1000;
+const RIGHT_DELEGATE: u64 = 1 << 2; // mirror of tcb::types::RIGHT_DELEGATE (asserted in a test below)
 
 fn garbage(rng: &mut Rng) -> [u8; 32] {
     let mut b = [0u8; 32];
@@ -164,7 +177,7 @@ fn gen_scenario(rng: &mut Rng, keys: &[SigningKey]) -> (Vec<CapabilityProof>, u6
             subject_id,
             resource_hash: [0x50 + if rng.chance(15, 16) { 0 } else { 1 }; 32],
             rights: rights_pool[rng.below(rights_pool.len() as u64) as usize],
-            expiry: u64::MAX,
+            expiry: match rng.below(16) { 0 => NOW - 1, 1 => NOW, _ => u64::MAX },
             epoch: rng.below(4),
             issuer,
             signature: [0u8; 64],
@@ -214,8 +227,8 @@ fn real_validate_chain_agrees_with_model_on_random_adversarial_bundles() {
         let (bundle, min_epoch) = gen_scenario(&mut rng, &keys);
         // validate every node as a leaf: exercises chains of every shape in the same bundle
         for (li, leaf) in bundle.iter().enumerate() {
-            let real = kind_of(validate_chain(leaf, &bundle, &root, min_epoch));
-            let mdl = model(leaf, &bundle, &root, min_epoch);
+            let real = kind_of(validate_chain(leaf, &bundle, &root, min_epoch, NOW));
+            let mdl = model(leaf, &bundle, &root, min_epoch, NOW);
             assert_eq!(real, mdl, "DISAGREEMENT case {case} leaf {li} min_epoch {min_epoch}\nbundle: {bundle:#?}");
             *counts.entry(format!("{real:?}")).or_default() += 1;
         }
@@ -223,7 +236,7 @@ fn real_validate_chain_agrees_with_model_on_random_adversarial_bundles() {
     eprintln!("outcome distribution over all (bundle, leaf) pairs: {counts:?}");
     // Non-vacuity: acceptance and every rejection reason reachable by random bundles must occur.
     // (Depth is reachable only by chains of 18+ nodes: see the boundary test.)
-    for k in ["Ok", "Epoch", "Sig", "Parent", "Resource", "Binding", "Attenuation"] {
+    for k in ["Ok", "Epoch", "Sig", "Parent", "Resource", "Binding", "Attenuation", "Expired", "NoDelegate"] {
         assert!(counts.get(k).copied().unwrap_or(0) > 20, "outcome class {k} too rare: {counts:?}");
     }
 }
@@ -241,7 +254,7 @@ fn build_chain(keys: &[SigningKey], k: usize) -> Vec<CapabilityProof> {
             proof_hash: [0u8; 32],
             subject_id: delegator_subject,
             resource_hash: [0x50; 32],
-            rights: 1,
+            rights: 1 | RIGHT_DELEGATE,
             expiry: u64::MAX,
             epoch: 1,
             issuer,
@@ -265,8 +278,8 @@ fn depth_boundary_is_exact_on_legitimate_chains() {
     for k in 1..=20usize {
         let bundle = build_chain(&keys, k);
         let leaf = &bundle[k - 1];
-        let real = kind_of(validate_chain(leaf, &bundle, &root, 1));
-        let mdl = model(leaf, &bundle, &root, 1);
+        let real = kind_of(validate_chain(leaf, &bundle, &root, 1, NOW));
+        let mdl = model(leaf, &bundle, &root, 1, NOW);
         let expect = if k <= 17 { Kind::Ok } else { Kind::Depth };
         assert_eq!(real, expect, "real validate_chain at k={k}");
         assert_eq!(mdl, expect, "model at k={k}");
@@ -283,9 +296,15 @@ fn relabelled_link_in_a_long_chain_is_rejected() {
         let mut bundle = build_chain(&keys, k);
         bundle[victim].proof_hash[0] ^= 0xFF; // stored id no longer matches content (nor the child's parent_hash)
         let leaf = bundle[k - 1].clone();
-        let real = kind_of(validate_chain(&leaf, &bundle, &root, 1));
-        let mdl = model(&leaf, &bundle, &root, 1);
+        let real = kind_of(validate_chain(&leaf, &bundle, &root, 1, NOW));
+        let mdl = model(&leaf, &bundle, &root, 1, NOW);
         assert_eq!(real, Kind::Parent, "real, victim {victim}");
         assert_eq!(mdl, Kind::Parent, "model, victim {victim}");
     }
+}
+
+/// The local mirror constant must match the production one (the model must not drift from types.rs).
+#[test]
+fn mirrored_delegate_right_matches_production() {
+    assert_eq!(RIGHT_DELEGATE, authgate_kernel::tcb::types::RIGHT_DELEGATE);
 }
