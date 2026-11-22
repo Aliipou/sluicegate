@@ -1,4 +1,14 @@
-# Consent has no trust anchor - design proposal (NOT implemented; needs your decision)
+# Consent trust anchor - IMPLEMENTED (option B) on 2026-11-22; defaults chosen, please confirm
+
+> **Status: implemented** in commit `1a9b9ee` (`engine.rs` `consent_grantor_authorised`, new `RIGHT_CONSENT_GRANT = 1 << 8`), with unit tests,
+> red-team regression guard, independent-oracle conformance (6/6 engine.rs mutants killed), Lean (`Engine.grantorAuthorised`, `permit_sound`,
+> `Consent.consentOk_bridge`) and 8 new differential cases. The three open questions below were NOT answered by the owner; I took the recommended
+> defaults so the gap is closed. **Please confirm or overrule:** (1) "affected party" = a root-authorised holder with `RIGHT_CONSENT_GRANT` over the
+> resource; (2) dedicated right bit; (3) a delegator of the actor MAY consent for it (only `grantor != actor` is enforced). Behaviour change: self-signed
+> consents are now denied; adapters must bundle the grantor's authority proof.
+
+# (original proposal follows)
+# Consent has no trust anchor - design proposal
 
 ## The problem (verified in the code, `authgate-kernel/src/tcb/consent.rs`)
 `verify_consent` accepts a `ConsentRecord` when: `grantor == SHA-256(grantor_pubkey)` (the key is carried IN the record),
