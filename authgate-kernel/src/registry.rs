@@ -1,6 +1,6 @@
 #![allow(clippy::useless_conversion)]
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 use pyo3::prelude::*;
 
@@ -143,6 +143,12 @@ pub struct RegistryInner {
     pub conflicts: Vec<ConflictEntry>,
     pub conflict_hook: Option<PyObject>,
     pub frozen: bool,
+    /// Root registry only: live snapshots made by `freeze()`. Revocation on the
+    /// root is replayed on each of them (revocation only removes authority, so
+    /// it cannot reopen the window freezing closes). Lock order: root, then snapshot.
+    pub snapshots: Vec<Weak<Mutex<RegistryInner>>>,
+    /// Snapshot only: the root it was registered with.
+    pub root: Option<Weak<Mutex<RegistryInner>>>,
 }
 
 impl RegistryInner {
@@ -153,6 +159,8 @@ impl RegistryInner {
             conflicts: Vec::new(),
             conflict_hook: None,
             frozen: false,
+            snapshots: Vec::new(),
+            root: None,
         }
     }
 
@@ -265,11 +273,35 @@ impl RegistryInner {
     }
 }
 
+/// Apply a revocation to this (root) registry and replay it on every live snapshot.
+/// Lock order: root, then snapshot (same as `freeze`).
+fn revoke_everywhere<F>(inner: &Arc<Mutex<RegistryInner>>, f: F) -> PyResult<usize>
+where
+    F: Fn(&mut RegistryInner) -> usize,
+{
+    let mut root = inner
+        .lock()
+        .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?;
+    if root.frozen {
+        return Err(pyo3::exceptions::PyRuntimeError::new_err("Registry is frozen"));
+    }
+    let n = f(&mut root);
+    root.snapshots.retain(|w| w.strong_count() > 0);
+    for w in &root.snapshots {
+        if let Some(snap) = w.upgrade() {
+            // Fail closed: apply even to a poisoned snapshot lock.
+            let mut sg = snap.lock().unwrap_or_else(|e| e.into_inner());
+            f(&mut sg);
+        }
+    }
+    Ok(n)
+}
+
 // ─── Python-facing OwnershipRegistry ─────────────────────────────────────────
 
 #[pyclass]
 pub struct OwnershipRegistry {
-    pub inner: Mutex<RegistryInner>,
+    pub inner: Arc<Mutex<RegistryInner>>,
 }
 
 pub fn entity_to_key(e: &Entity) -> EntityKey {
@@ -294,20 +326,43 @@ impl OwnershipRegistry {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         OwnershipRegistry {
-            inner: Mutex::new(RegistryInner::new()),
+            inner: Arc::new(Mutex::new(RegistryInner::new())),
         }
     }
 
     /// Return an immutable snapshot. Mutations on the snapshot raise RuntimeError.
+    ///
+    /// Revocation (`revoke_all`, `revoke_on_resource`, `revoke_cascading`) on the
+    /// original is also applied to every live snapshot (THREAT_MODEL.md OWN-8);
+    /// grants made after freezing are not. A snapshot of a snapshot registers with
+    /// the original root, so a dropped intermediate cannot cut a descendant off.
     pub fn freeze(&self) -> PyResult<OwnershipRegistry> {
-        let inner = self.inner.lock()
-            .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("kernel lock poisoned"))?;
+        let poisoned = || pyo3::exceptions::PyRuntimeError::new_err("kernel lock poisoned");
+        let root_arc: Arc<Mutex<RegistryInner>> = {
+            let me = self.inner.lock().map_err(|_| poisoned())?;
+            match me.root.as_ref().and_then(|w| w.upgrade()) {
+                Some(r) => r,
+                None => Arc::clone(&self.inner),
+            }
+        };
+        // Lock order: root, then self.
+        let mut root = root_arc.lock().map_err(|_| poisoned())?;
+        let (claims, owners, conflicts) = if Arc::ptr_eq(&root_arc, &self.inner) {
+            (root.claims.clone(), root.machine_owners.clone(), root.conflicts.clone())
+        } else {
+            let me = self.inner.lock().map_err(|_| poisoned())?;
+            (me.claims.clone(), me.machine_owners.clone(), me.conflicts.clone())
+        };
         let mut snapshot = RegistryInner::new();
-        snapshot.claims = inner.claims.clone();
-        snapshot.machine_owners = inner.machine_owners.clone();
-        snapshot.conflicts = inner.conflicts.clone();
+        snapshot.claims = claims;
+        snapshot.machine_owners = owners;
+        snapshot.conflicts = conflicts;
         snapshot.frozen = true;
-        Ok(OwnershipRegistry { inner: Mutex::new(snapshot) })
+        snapshot.root = Some(Arc::downgrade(&root_arc));
+        let snap_arc = Arc::new(Mutex::new(snapshot));
+        root.snapshots.retain(|w| w.strong_count() > 0);
+        root.snapshots.push(Arc::downgrade(&snap_arc));
+        Ok(OwnershipRegistry { inner: snap_arc })
     }
 
     pub fn set_conflict_hook(&self, hook: PyObject) {
@@ -528,24 +583,15 @@ impl OwnershipRegistry {
     }
 
     pub fn revoke_all(&self, holder_name: &str) -> PyResult<usize> {
-        if self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.frozen {
-            return Err(pyo3::exceptions::PyRuntimeError::new_err("Registry is frozen"));
-        }
-        Ok(self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.revoke_all(holder_name))
+        revoke_everywhere(&self.inner, |r| r.revoke_all(holder_name))
     }
 
     pub fn revoke_on_resource(&self, holder_name: &str, resource_name: &str) -> PyResult<usize> {
-        if self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.frozen {
-            return Err(pyo3::exceptions::PyRuntimeError::new_err("Registry is frozen"));
-        }
-        Ok(self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.revoke_on_resource(holder_name, resource_name))
+        revoke_everywhere(&self.inner, |r| r.revoke_on_resource(holder_name, resource_name))
     }
 
     pub fn revoke_cascading(&self, holder_name: &str) -> PyResult<usize> {
-        if self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.frozen {
-            return Err(pyo3::exceptions::PyRuntimeError::new_err("Registry is frozen"));
-        }
-        Ok(self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.revoke_cascading(holder_name))
+        revoke_everywhere(&self.inner, |r| r.revoke_cascading(holder_name))
     }
 
     pub fn expire_stale(&self) -> PyResult<usize> {
