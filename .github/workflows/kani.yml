@@ -12,6 +12,8 @@ name: Kani model checking
 # harness's own result in the run, and update formal/COVERAGE.md from it, not from memory.
 
 on:
+  push:
+    branches: ["kani-exp/**"]
   pull_request:
     branches: [main]
     paths:

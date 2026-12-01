@@ -22,6 +22,21 @@ use crate::wire::{
 
 const CONFIDENCE_WARN_THRESHOLD: f64 = 0.8;
 
+/// Two-decimal confidence for advisory message text.
+///
+/// Verification-only shim: under Kani the f64 formatter (`core::num::flt2dec`) has loops CBMC
+/// cannot bound, which makes every harness that reaches a message hang. No verdict, confidence
+/// value or violation depends on this text. Production builds (`not(kani)`) are unchanged.
+#[cfg(not(kani))]
+fn conf2(c: f64) -> String {
+    format!("{:.2}", c)
+}
+
+#[cfg(kani)]
+fn conf2(_c: f64) -> String {
+    String::from("0.00")
+}
+
 fn now_secs() -> f64 {
     #[cfg(not(feature = "embedded"))]
     {
@@ -81,7 +96,7 @@ fn can_act(
         .iter()
         .map(|c| c.confidence)
         .fold(f64::NEG_INFINITY, f64::max);
-    (true, best_conf, format!("claim confidence={:.2}", best_conf))
+    (true, best_conf, format!("claim confidence={}", conf2(best_conf)))
 }
 
 fn trust_domain_allows(
@@ -171,8 +186,8 @@ pub fn verify(registry: &OwnershipRegistryWire, action: &ActionWire) -> Verifica
             violations.push(format!("READ DENIED on {}:{}: {}", r.rtype, r.name, reason));
         } else if conf < CONFIDENCE_WARN_THRESHOLD {
             warnings.push(format!(
-                "READ on {}:{} allowed but contested (confidence={:.2}). Log this access.",
-                r.rtype, r.name, conf
+                "READ on {}:{} allowed but contested (confidence={}). Log this access.",
+                r.rtype, r.name, conf2(conf)
             ));
         }
     }
@@ -184,8 +199,8 @@ pub fn verify(registry: &OwnershipRegistryWire, action: &ActionWire) -> Verifica
             violations.push(format!("WRITE DENIED on {}:{}: {}", r.rtype, r.name, reason));
         } else if conf < CONFIDENCE_WARN_THRESHOLD {
             warnings.push(format!(
-                "WRITE on {}:{} contested (confidence={:.2}). Human confirmation recommended.",
-                r.rtype, r.name, conf
+                "WRITE on {}:{} contested (confidence={}). Human confirmation recommended.",
+                r.rtype, r.name, conf2(conf)
             ));
             for claim in &registry.claims {
                 if claim.resource.name == r.name
