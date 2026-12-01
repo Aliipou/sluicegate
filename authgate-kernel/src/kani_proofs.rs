@@ -352,4 +352,224 @@ mod proofs {
                 "if permitted, no sovereignty flag was set");
         }
     }
+
+    // ── Experiment (kani-exp/unwind): bounded copies. A loop that never terminates is
+    // reported with file:line instead of hanging, which names the expensive construct. ──
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(12)]
+    fn u12_prop_public_resource_read_permitted() {
+        let public_res = ResourceWire {
+            name: String::new(),
+            rtype: String::new(),
+            scope: String::new(),
+            is_public: true,
+            ifc_label: String::new(),
+            trust_domain: None,
+        };
+        let registry = minimal_registry_with_owner();
+        let mut action = base_action();
+        action.resources_read = vec![public_res];
+        let result = engine::verify(&registry, &action);
+        assert!(result.permitted, "Public resource reads must always be permitted");
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(40)]
+    fn u40_prop_public_resource_read_permitted() {
+        let public_res = ResourceWire {
+            name: String::new(),
+            rtype: String::new(),
+            scope: String::new(),
+            is_public: true,
+            ifc_label: String::new(),
+            trust_domain: None,
+        };
+        let registry = minimal_registry_with_owner();
+        let mut action = base_action();
+        action.resources_read = vec![public_res];
+        let result = engine::verify(&registry, &action);
+        assert!(result.permitted, "Public resource reads must always be permitted");
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(12)]
+    fn u12_prop_write_denied_without_claim() {
+        let res = file_resource("secret");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![claim(machine("bot"), file_resource("secret"), false)], // read-only
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_write = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Write without write claim must be denied");
+        assert!(any_prefix(&result.violations, b"WRITE DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(40)]
+    fn u40_prop_write_denied_without_claim() {
+        let res = file_resource("secret");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![claim(machine("bot"), file_resource("secret"), false)], // read-only
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_write = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Write without write claim must be denied");
+        assert!(any_prefix(&result.violations, b"WRITE DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(12)]
+    fn u12_prop_read_denied_without_claim() {
+        let res = file_resource("private");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![],  // no claims at all
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_read = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Read without any claim must be denied (A7)");
+        assert!(any_prefix(&result.violations, b"READ DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(40)]
+    fn u40_prop_read_denied_without_claim() {
+        let res = file_resource("private");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![],  // no claims at all
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_read = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Read without any claim must be denied (A7)");
+        assert!(any_prefix(&result.violations, b"READ DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(12)]
+    fn u12_prop_delegation_denied_without_delegate_claim() {
+        let res = file_resource("data");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![claim(machine("bot"), file_resource("data"), false)], // can_delegate=false
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_delegate = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Delegation without can_delegate must be denied (A7)");
+        assert!(any_prefix(&result.violations, b"DELEGATION DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(40)]
+    fn u40_prop_delegation_denied_without_delegate_claim() {
+        let res = file_resource("data");
+        let registry = OwnershipRegistryWire {
+            trust_domains: vec![],
+            claims: vec![claim(machine("bot"), file_resource("data"), false)], // can_delegate=false
+            machine_owners: vec![MachineOwnerWire {
+                machine: machine("bot"),
+                owner: human("alice"),
+            }],
+        };
+        let mut action = base_action();
+        action.resources_delegate = vec![res];
+        let result = engine::verify(&registry, &action);
+        assert!(!result.permitted, "Delegation without can_delegate must be denied (A7)");
+        assert!(any_prefix(&result.violations, b"DELEGATION DENIED"));
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(12)]
+    fn u12_prop_plan_permitted_means_no_forbidden_flags() {
+        let registry = minimal_registry_with_owner();
+        let ok = base_action();
+        let mut bad = base_action();
+        bad.increases_machine_sovereignty = true;
+
+        // A plan where the second action has a forbidden flag must not be all_permitted
+        let plan_result = planner::verify_plan(&registry, &[ok.clone(), bad.clone()]);
+        assert!(!plan_result.all_permitted,
+            "plan containing a forbidden-flag action must not be all_permitted");
+        assert_eq!(plan_result.blocked_at, Some(1),
+            "should be blocked at index 1 (the sovereignty action)");
+
+        // A plan with only safe actions must be all_permitted (no resource claims needed here)
+        let safe_result = planner::verify_plan(&registry, &[ok.clone()]);
+        // Note: this may block if registry requires claims — the property is structural
+        if safe_result.all_permitted {
+            assert!(!ok.increases_machine_sovereignty,
+                "if permitted, no sovereignty flag was set");
+        }
+    }
+
+    #[kani::proof]
+    #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    #[kani::unwind(40)]
+    fn u40_prop_plan_permitted_means_no_forbidden_flags() {
+        let registry = minimal_registry_with_owner();
+        let ok = base_action();
+        let mut bad = base_action();
+        bad.increases_machine_sovereignty = true;
+
+        // A plan where the second action has a forbidden flag must not be all_permitted
+        let plan_result = planner::verify_plan(&registry, &[ok.clone(), bad.clone()]);
+        assert!(!plan_result.all_permitted,
+            "plan containing a forbidden-flag action must not be all_permitted");
+        assert_eq!(plan_result.blocked_at, Some(1),
+            "should be blocked at index 1 (the sovereignty action)");
+
+        // A plan with only safe actions must be all_permitted (no resource claims needed here)
+        let safe_result = planner::verify_plan(&registry, &[ok.clone()]);
+        // Note: this may block if registry requires claims — the property is structural
+        if safe_result.all_permitted {
+            assert!(!ok.increases_machine_sovereignty,
+                "if permitted, no sovereignty flag was set");
+        }
+    }
 }
