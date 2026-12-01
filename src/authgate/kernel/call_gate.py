@@ -109,13 +109,26 @@ class CallGate:
         verifier: Any,
         abi_registry: Any | None = None,
         audit_log: Any | None = None,
+        guard: Any | None = None,
     ) -> None:
         self._verifier = verifier
         self._abi = abi_registry
         self._audit = audit_log
+        # guard: an object with admit(action, tool, args, decision,
+        # owner_approval, ownership_affecting) -> (denial | None, args).
+        # When set, execute() refuses every call that lacks an admitted
+        # decision. See authgate.integrations.legitimacy.LegitimacyGuard.
+        self._guard = guard
         self._tools: dict[str, GatedTool] = {}
+        self._ownership_affecting: set[str] = set()
 
-    def register(self, name: str, fn: Callable[..., Any]) -> GatedTool:
+    def register(
+        self,
+        name: str,
+        fn: Callable[..., Any],
+        *,
+        ownership_affecting: bool = False,
+    ) -> GatedTool:
         """
         Register a callable under name. Returns a GatedTool.
 
@@ -125,6 +138,10 @@ class CallGate:
         """
         gated = GatedTool(name=name, fn=fn, gate=self)
         self._tools[name] = gated
+        if ownership_affecting:
+            self._ownership_affecting.add(name)
+        else:
+            self._ownership_affecting.discard(name)
         return gated
 
     def execute(
@@ -132,9 +149,17 @@ class CallGate:
         action: Any,
         tool_name: str,
         arguments: dict[str, Any] | None = None,
+        *,
+        decision: Any | None = None,
+        owner_approval: Any | None = None,
     ) -> GateResult:
         """
         Execute tool_name under capability constraints.
+
+        A tool registered ``ownership_affecting=True`` is never covered by an
+        ordinary ``write`` grant: it needs a guard with an owner authority and
+        an owner approval bound to this exact call, otherwise it is refused
+        (fail-closed, also on a gate with no guard).
 
         Steps (mirrors call_gate.rs contract):
           1. verify(action)          — always, unconditionally, before anything else
@@ -153,6 +178,25 @@ class CallGate:
             return GateResult(
                 permitted=False,
                 denied_reason=f"capability gate denied: {reason}",
+                tool_name=tool_name,
+            )
+
+        # Step 1b: legitimacy guard / ownership class (fail-closed)
+        owning = tool_name in self._ownership_affecting
+        if self._guard is not None:
+            denial, admitted = self._guard.admit(
+                action, tool_name, args, decision, owner_approval, owning
+            )
+            if denial is not None:
+                return denial
+            args = admitted if admitted is not None else {}
+        elif owning:
+            return GateResult(
+                permitted=False,
+                denied_reason=(
+                    f"ownership-affecting tool '{tool_name}' requires a guard "
+                    "with an owner authority; an operating grant never covers it"
+                ),
                 tool_name=tool_name,
             )
 

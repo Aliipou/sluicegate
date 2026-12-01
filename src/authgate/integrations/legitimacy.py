@@ -17,9 +17,15 @@ Compat: `authgate.integrations.fdk` re-exports this module.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import math
 import re
-from dataclasses import dataclass
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
@@ -83,6 +89,9 @@ class PolicyDecision:
     axiom_trace: tuple[str, ...] = ()
     fail_closed: bool = False
     action_digest: str = ""
+    nonce: str = ""
+    expires_at: float = 0.0
+    signature: str = ""
 
     @property
     def is_allow(self) -> bool:
@@ -99,6 +108,12 @@ class PolicyDecision:
         }
         if self.action_digest:
             out["action_digest"] = self.action_digest
+        if self.nonce:
+            out["nonce"] = self.nonce
+        if self.expires_at:
+            out["expires_at"] = self.expires_at
+        if self.signature:
+            out["signature"] = self.signature
         return out
 
 
@@ -121,6 +136,23 @@ def parse_policy_decision(payload: Any) -> PolicyDecision:
         raise PolicyContractError(
             "PolicyDecision.action_digest must be 64 lowercase hex characters"
         )
+    nonce = payload.get("nonce", "")
+    if not isinstance(nonce, str):
+        raise PolicyContractError("PolicyDecision.nonce must be a string")
+    expires_at = payload.get("expires_at", 0.0)
+    if (
+        isinstance(expires_at, bool)
+        or not isinstance(expires_at, (int, float))
+        or not math.isfinite(expires_at)
+    ):
+        raise PolicyContractError("PolicyDecision.expires_at must be a finite number")
+    signature = payload.get("signature", "")
+    if signature != "" and (
+        not isinstance(signature, str) or not _DIGEST_RE.match(signature)
+    ):
+        raise PolicyContractError(
+            "PolicyDecision.signature must be 64 lowercase hex characters"
+        )
     return PolicyDecision(
         verdict=Verdict(verdict),
         action_id=action_id,
@@ -129,6 +161,84 @@ def parse_policy_decision(payload: Any) -> PolicyDecision:
         axiom_trace=tuple(payload.get("axiom_trace") or ()),
         fail_closed=bool(payload.get("fail_closed", False)),
         action_digest=action_digest,
+        nonce=nonce,
+        expires_at=float(expires_at),
+        signature=signature,
+    )
+
+
+def _deny(tool_name: Any, reason: str) -> GateResult:
+    return GateResult(permitted=False, denied_reason=reason, tool_name=str(tool_name))
+
+
+def _bind(
+    parsed: PolicyDecision,
+    action: Any,
+    tool_name: str,
+    arguments: dict[str, Any] | None,
+    require_digest: bool,
+) -> tuple[GateResult | None, dict[str, Any] | None]:
+    """Bind an ALLOW to the call about to run.
+
+    Returns ``(denial, arguments)``. On success ``denial`` is None and
+    ``arguments`` are the plain-JSON arguments to execute with (decoded from
+    the hashed canonical form when the digest was checked).
+    """
+    expected_id = getattr(action, "action_id", None)
+    if type(expected_id) is not str or type(parsed.action_id) is not str:
+        return _deny(
+            tool_name,
+            "legitimacy binding error: action_id must be an exact str on both "
+            "the action and the decision",
+        ), None
+    if not expected_id.strip():
+        return _deny(
+            tool_name,
+            "legitimacy binding error: action has no action_id, "
+            "so the decision cannot be bound to it",
+        ), None
+    if parsed.action_id != expected_id:
+        return _deny(
+            tool_name,
+            f"legitimacy decision action_id {parsed.action_id!r} "
+            f"does not match action {expected_id!r}",
+        ), None
+
+    if parsed.action_digest or require_digest:
+        if not parsed.action_digest:
+            return _deny(
+                tool_name, "legitimacy binding error: decision carries no action_digest"
+            ), None
+        if type(parsed.action_digest) is not str or type(tool_name) is not str:
+            return _deny(
+                tool_name,
+                "legitimacy binding error: digest and tool_name must be exact str",
+            ), None
+        try:
+            canonical = _canonical_call(expected_id, tool_name, arguments)
+        except (TypeError, ValueError) as exc:
+            return _deny(
+                tool_name,
+                f"legitimacy binding error: arguments not canonicalizable: {exc}",
+            ), None
+        actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        if actual != parsed.action_digest:
+            return _deny(
+                tool_name,
+                "legitimacy binding error: action_digest does not match the "
+                "tool call being executed (arguments or tool differ from what "
+                "was evaluated)",
+            ), None
+        # Execute exactly what was hashed, as plain JSON values.
+        arguments = json.loads(canonical)["arguments"]
+    return None, arguments
+
+
+def _parse(decision: PolicyDecision | dict[str, Any]) -> PolicyDecision:
+    return (
+        decision
+        if isinstance(decision, PolicyDecision)
+        else parse_policy_decision(decision)
     )
 
 
@@ -140,116 +250,219 @@ def enforce_legitimacy(
     arguments: dict[str, Any] | None = None,
     *,
     require_digest: bool = False,
+    owner_approval: PolicyDecision | dict[str, Any] | None = None,
 ) -> GateResult:
     """Lattice meet: run CallGate only on explicit ALLOW bound to this action.
 
     Binding, in order:
-      1. the action must carry a non-empty string ``action_id`` (fail-closed;
-         an action object without one used to skip the id check entirely);
+      1. the action must carry a non-empty string ``action_id`` (fail-closed);
       2. ``decision.action_id`` must equal it;
       3. if the decision carries ``action_digest`` -- or ``require_digest`` is
          set -- it must equal ``compute_action_digest(action_id, tool_name,
-         arguments)``, so an ALLOW judged for one set of arguments cannot
-         authorise the same id with different arguments. When the digest is
-         checked, the tool is invoked with the arguments decoded back from the
-         canonical JSON that was hashed, never with the caller's objects: a
-         ``str``/``dict`` subclass that serialises as one value and behaves as
-         another inside the tool, or a dict mutated after the check, cannot
-         reach the tool.
+         arguments)``. When the digest is checked, the tool is invoked with the
+         arguments decoded back from the canonical JSON that was hashed, never
+         with the caller's objects.
 
-    Identifiers are compared as exact ``str`` (``type(x) is str``): a ``str``
-    subclass can override ``__eq__``/``__ne__`` to match any decision.
+    Identifiers are compared as exact ``str`` (``type(x) is str``).
 
-    ``require_digest`` defaults to False only for compatibility with
-    evaluators that do not emit a digest yet. THREAT_MODEL.md section 7
-    (OWN-4) assumes it is True for any value-bearing tool.
+    Two modes:
+
+    * **Unguarded gate** (legacy, ``CallGate(verifier)``): the decision is
+      checked here and is *unsigned*. ``require_digest`` defaults to False for
+      evaluators that emit no digest yet.
+    * **Guarded gate** (``CallGate(verifier, guard=LegitimacyGuard(...))``):
+      the gate itself refuses any call without a decision, and the guard
+      additionally requires a valid signature, an unexpired decision, a digest,
+      and a never-seen nonce (single use). ``owner_approval`` carries the
+      separate owner-key approval that ownership-affecting tools require.
     """
     try:
-        parsed = (
-            decision
-            if isinstance(decision, PolicyDecision)
-            else parse_policy_decision(decision)
-        )
+        parsed = _parse(decision)
+        approval = _parse(owner_approval) if owner_approval is not None else None
     except PolicyContractError as exc:
-        return GateResult(
-            permitted=False,
-            denied_reason=f"legitimacy contract error: {exc}",
-            tool_name=tool_name,
-        )
+        return _deny(tool_name, f"legitimacy contract error: {exc}")
 
     if not parsed.is_allow:
         why = "; ".join(parsed.reasons) if parsed.reasons else str(parsed.verdict)
-        return GateResult(
-            permitted=False,
-            denied_reason=f"legitimacy gate {parsed.verdict}: {why}",
-            tool_name=tool_name,
+        return _deny(tool_name, f"legitimacy gate {parsed.verdict}: {why}")
+
+    if getattr(gate, "_guard", None) is not None:
+        # The guard performs binding, signature, expiry and replay checks and
+        # hands the gate the arguments to run.
+        return gate.execute(
+            action, tool_name, arguments, decision=parsed, owner_approval=approval
         )
 
-    expected_id = getattr(action, "action_id", None)
-    if type(expected_id) is not str or type(parsed.action_id) is not str:
-        return GateResult(
-            permitted=False,
-            denied_reason=(
-                "legitimacy binding error: action_id must be an exact str on both "
-                "the action and the decision"
-            ),
-            tool_name=tool_name,
-        )
-    if not expected_id.strip():
-        return GateResult(
-            permitted=False,
-            denied_reason=(
-                "legitimacy binding error: action has no action_id, "
-                "so the decision cannot be bound to it"
-            ),
-            tool_name=tool_name,
-        )
-    if parsed.action_id != expected_id:
-        return GateResult(
-            permitted=False,
-            denied_reason=(
-                f"legitimacy decision action_id {parsed.action_id!r} "
-                f"does not match action {expected_id!r}"
-            ),
-            tool_name=tool_name,
-        )
-
-    if parsed.action_digest or require_digest:
-        if not parsed.action_digest:
-            return GateResult(
-                permitted=False,
-                denied_reason="legitimacy binding error: decision carries no action_digest",
-                tool_name=tool_name,
-            )
-        if type(parsed.action_digest) is not str or type(tool_name) is not str:
-            return GateResult(
-                permitted=False,
-                denied_reason="legitimacy binding error: digest and tool_name must be exact str",
-                tool_name=str(tool_name),
-            )
-        try:
-            canonical = _canonical_call(expected_id, tool_name, arguments)
-        except (TypeError, ValueError) as exc:
-            return GateResult(
-                permitted=False,
-                denied_reason=f"legitimacy binding error: arguments not canonicalizable: {exc}",
-                tool_name=tool_name,
-            )
-        actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        if actual != parsed.action_digest:
-            return GateResult(
-                permitted=False,
-                denied_reason=(
-                    "legitimacy binding error: action_digest does not match the "
-                    "tool call being executed (arguments or tool differ from what "
-                    "was evaluated)"
-                ),
-                tool_name=tool_name,
-            )
-        # Execute exactly what was hashed, as plain JSON values.
-        arguments = json.loads(canonical)["arguments"]
-
+    denial, arguments = _bind(parsed, action, tool_name, arguments, require_digest)
+    if denial is not None:
+        return denial
     return gate.execute(action, tool_name, arguments)
+
+
+# ── Signed, expiring, single-use decisions ───────────────────────────────────
+
+_SCOPES = frozenset({"legitimacy", "ownership"})
+
+
+def _signing_payload(scope: str, d: PolicyDecision) -> bytes:
+    return json.dumps(
+        {
+            "scope": scope,
+            "verdict": d.verdict.value,
+            "action_id": d.action_id,
+            "actor": d.actor,
+            "action_digest": d.action_digest,
+            "fail_closed": d.fail_closed,
+            "nonce": d.nonce,
+            "expires_at": d.expires_at,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+class DecisionAuthority:
+    """HMAC-SHA256 signer/verifier for PolicyDecisions.
+
+    The key is shared by the evaluator (signs) and the gate (verifies); the
+    agent must never hold it (assumption A-DC). ``scope`` domain-separates
+    keys' uses: a legitimacy ALLOW can never be replayed as an owner approval
+    because the scope is inside the signed bytes. HMAC means anyone who can
+    verify can also sign, which is acceptable only because verification lives
+    in the gate's own trust domain.
+    """
+
+    def __init__(
+        self,
+        key: bytes,
+        *,
+        scope: str = "legitimacy",
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if not isinstance(key, (bytes, bytearray)) or len(key) < 16:
+            raise ValueError("DecisionAuthority key must be at least 16 bytes")
+        if scope not in _SCOPES:
+            raise ValueError(f"scope must be one of {sorted(_SCOPES)}")
+        self._key = bytes(key)
+        self.scope = scope
+        self._clock = clock
+
+    def now(self) -> float:
+        return float(self._clock())
+
+    def sign(self, decision: PolicyDecision, *, ttl: float = 60.0) -> PolicyDecision:
+        """Return a copy carrying a fresh nonce, an expiry and a signature."""
+        if not (isinstance(ttl, (int, float)) and math.isfinite(ttl) and ttl > 0):
+            raise ValueError("ttl must be a positive finite number")
+        unsigned = replace(
+            decision,
+            nonce=secrets.token_hex(16),
+            expires_at=self.now() + float(ttl),
+            signature="",
+        )
+        mac = hmac.new(self._key, _signing_payload(self.scope, unsigned), "sha256")
+        return replace(unsigned, signature=mac.hexdigest())
+
+    def signature_valid(self, decision: PolicyDecision) -> bool:
+        if type(decision.signature) is not str or not _DIGEST_RE.match(decision.signature):
+            return False
+        mac = hmac.new(self._key, _signing_payload(self.scope, decision), "sha256")
+        return hmac.compare_digest(mac.hexdigest(), decision.signature)
+
+
+class LegitimacyGuard:
+    """Gate-side enforcement: signature, expiry, digest binding, single use.
+
+    Installed on a CallGate (``CallGate(verifier, guard=...)``). Every
+    execution then needs a decision signed by ``authority``; tools registered
+    ``ownership_affecting=True`` additionally need an approval signed by
+    ``owner_authority`` (a different key, held outside the agent's reach),
+    bound to the same call. Nonces are consumed atomically, only after every
+    check passed, so a rejected presentation never burns a valid decision and
+    an accepted one can never run twice.
+    """
+
+    def __init__(
+        self,
+        authority: DecisionAuthority,
+        *,
+        owner_authority: DecisionAuthority | None = None,
+    ) -> None:
+        if authority.scope != "legitimacy":
+            raise ValueError("authority must have scope 'legitimacy'")
+        if owner_authority is not None:
+            if owner_authority.scope != "ownership":
+                raise ValueError("owner_authority must have scope 'ownership'")
+            if owner_authority._key == authority._key:
+                raise ValueError("owner_authority must use a different key")
+        self._authority = authority
+        self._owner = owner_authority
+        self._seen: dict[tuple[str, str], float] = {}
+        self._lock = threading.Lock()
+
+    def _check_one(
+        self,
+        authority: DecisionAuthority,
+        d: Any,
+        action: Any,
+        tool_name: str,
+        arguments: dict[str, Any] | None,
+        label: str,
+    ) -> tuple[GateResult | None, dict[str, Any] | None]:
+        if type(d) is not PolicyDecision:
+            return _deny(tool_name, f"{label} required: no PolicyDecision presented"), None
+        if not d.is_allow:
+            return _deny(tool_name, f"{label} is not an ALLOW"), None
+        if not authority.signature_valid(d):
+            return _deny(tool_name, f"{label} signature invalid or missing"), None
+        if not d.nonce or not (authority.now() < d.expires_at):
+            return _deny(tool_name, f"{label} expired or has no nonce"), None
+        if not d.action_digest:
+            return _deny(tool_name, f"{label} carries no action_digest"), None
+        return _bind(d, action, tool_name, arguments, True)
+
+    def admit(
+        self,
+        action: Any,
+        tool_name: str,
+        arguments: dict[str, Any] | None,
+        decision: Any,
+        owner_approval: Any,
+        ownership_affecting: bool,
+    ) -> tuple[GateResult | None, dict[str, Any] | None]:
+        """Validate, then consume. Returns ``(denial, arguments_to_run)``."""
+        denial, args = self._check_one(
+            self._authority, decision, action, tool_name, arguments, "legitimacy decision"
+        )
+        if denial is not None:
+            return denial, None
+        used = [("legitimacy", decision.nonce)]
+        expiries = [decision.expires_at]
+        if ownership_affecting:
+            if self._owner is None:
+                return _deny(
+                    tool_name,
+                    "ownership-affecting tool but the guard has no owner_authority",
+                ), None
+            denial, _ = self._check_one(
+                self._owner, owner_approval, action, tool_name, arguments,
+                "owner approval",
+            )
+            if denial is not None:
+                return denial, None
+            used.append(("ownership", owner_approval.nonce))
+            expiries.append(owner_approval.expires_at)
+        now = self._authority.now()
+        with self._lock:
+            for k in [k for k, exp in self._seen.items() if exp <= now]:
+                del self._seen[k]
+            if any(u in self._seen for u in used):
+                return _deny(tool_name, "decision already used (replay refused)"), None
+            for u, exp in zip(used, expiries, strict=True):
+                self._seen[u] = exp
+        return None, args
 
 
 def decide_freedom_formal(claim: Any) -> PolicyDecision:

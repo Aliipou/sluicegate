@@ -12,6 +12,8 @@ import threading
 import pytest
 
 from authgate.integrations.legitimacy import (
+    DecisionAuthority,
+    LegitimacyGuard,
     PolicyDecision,
     Verdict,
     compute_action_digest,
@@ -30,13 +32,36 @@ BOT = Entity("bot", AgentType.MACHINE)
 BANK = Resource("bank", ResourceType.API_ENDPOINT, scope="https://bank.example/alice/")
 
 
-def _bank_gate(freeze: bool = True):
-    """Alice lets her bot operate her bank API (e.g. to pay suppliers)."""
+class _Clock:
+    def __init__(self) -> None:
+        self.t = 1_000_000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+CLOCK = _Clock()
+EVALUATOR = DecisionAuthority(b"evaluator-key-0123456789", clock=CLOCK)
+OWNER = DecisionAuthority(b"owner-key-0123456789abcd", scope="ownership", clock=CLOCK)
+
+
+def _signed(action_id: str, tool: str, args: dict, authority=EVALUATOR, ttl: float = 60.0):
+    return authority.sign(_bound_allow(action_id, tool, args), ttl=ttl)
+
+
+def _bank_gate(freeze: bool = True, guarded: bool = False):
+    """Alice lets her bot operate her bank API (e.g. to pay suppliers).
+
+    ``guarded=True`` is the hardened deployment: the gate carries a
+    LegitimacyGuard (evaluator key + separate owner key), so it refuses any call
+    that is not admitted by a signed, unexpired, single-use decision.
+    """
     reg = OwnershipRegistry()
     reg.register_machine(BOT, ALICE)
     reg.add_claim(RightsClaim(ALICE, BANK, can_read=True, can_write=True, can_delegate=True))
     reg.delegate(RightsClaim(BOT, BANK, can_read=True, can_write=True), delegated_by=ALICE)
-    gate = CallGate(FreedomVerifier(reg, freeze=freeze, audit_log=AuditLog()))
+    guard = LegitimacyGuard(EVALUATOR, owner_authority=OWNER) if guarded else None
+    gate = CallGate(FreedomVerifier(reg, freeze=freeze, audit_log=AuditLog()), guard=guard)
     seen: list[dict] = []
 
     def pay(to: str, amount: int, memo: str = "") -> str:
@@ -48,7 +73,8 @@ def _bank_gate(freeze: bool = True):
         return "transferred"
 
     gate.register("pay", pay)
-    gate.register("transfer_account_ownership", transfer_account_ownership)
+    gate.register("transfer_account_ownership", transfer_account_ownership,
+                  ownership_affecting=guarded)
     return reg, gate, seen
 
 
@@ -152,51 +178,199 @@ def test_attack_mutating_arguments_after_check_does_not_reach_tool():
     assert seen[0]["to"] == "supplier-ltd"
 
 
-@pytest.mark.xfail(strict=True, reason="OWN-4 residual: an ALLOW is not single-use; replay executes twice")
 def test_attack_replay_bound_allow_pays_twice():
-    _reg, gate, seen = _bank_gate()
+    _reg, gate, seen = _bank_gate(guarded=True)
     args = {"to": "supplier-ltd", "amount": 10}
-    decision = _bound_allow("pay-1", "pay", args)
-    enforce_legitimacy(decision, gate, _pay_action(), "pay", args, require_digest=True)
-    enforce_legitimacy(decision, gate, _pay_action(), "pay", args, require_digest=True)
+    decision = _signed("pay-1", "pay", args)
+    first = enforce_legitimacy(decision, gate, _pay_action(), "pay", args)
+    second = enforce_legitimacy(decision, gate, _pay_action(), "pay", args)
+    assert first.permitted and not second.permitted
     assert len(seen) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="OWN-4 assumption: PolicyDecision is unsigned; whoever relays it can forge ALLOW")
-def test_attack_agent_forges_allow_decision():
-    _reg, gate, seen = _bank_gate()
-    args = {"to": "mallory", "amount": 10_000}
-    forged = {"verdict": "ALLOW", "action_id": "pay-1",
-              "action_digest": compute_action_digest("pay-1", "pay", args)}
-    enforce_legitimacy(forged, gate, _pay_action(), "pay", args, require_digest=True)
+def test_attack_replay_via_wire_roundtrip_and_concurrency():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "supplier-ltd", "amount": 10}
+    wire = _signed("pay-1", "pay", args).to_dict()
+    results = []
+
+    def go():
+        results.append(enforce_legitimacy(dict(wire), gate, _pay_action(), "pay", args))
+
+    threads = [threading.Thread(target=go) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(r.permitted for r in results) == 1
+    assert len(seen) == 1
+
+
+def test_attack_expired_decision_is_refused_and_stretching_expiry_breaks_signature():
+    from dataclasses import replace
+
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "supplier-ltd", "amount": 10}
+    decision = _signed("pay-1", "pay", args, ttl=5)
+    CLOCK.t += 10
+    assert not enforce_legitimacy(decision, gate, _pay_action(), "pay", args).permitted
+    stretched = replace(decision, expires_at=decision.expires_at + 1e6)
+    assert not enforce_legitimacy(stretched, gate, _pay_action(), "pay", args).permitted
     assert seen == []
 
 
-@pytest.mark.xfail(strict=True, reason="OWN-4 residual: digest binding is optional by default; stripping it downgrades to id-only binding")
+def test_attack_agent_forges_allow_decision():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "mallory", "amount": 10_000}
+    forged = {"verdict": "ALLOW", "action_id": "pay-1",
+              "action_digest": compute_action_digest("pay-1", "pay", args)}
+    assert not enforce_legitimacy(forged, gate, _pay_action(), "pay", args,
+                                  require_digest=True).permitted
+    assert seen == []
+
+
+def test_attack_forged_signature_variants():
+    from dataclasses import replace
+
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "mallory", "amount": 10_000}
+    good = _signed("pay-1", "pay", {"to": "supplier-ltd", "amount": 10})
+    attempts = [
+        # signature lifted from a different call, digest re-pointed at the attack
+        replace(good, action_digest=compute_action_digest("pay-1", "pay", args)),
+        # signed by a key the agent guessed
+        _signed("pay-1", "pay", args,
+                authority=DecisionAuthority(b"agent-guess-0123456789", clock=CLOCK)),
+        # owner-scope signature presented as a legitimacy decision
+        _signed("pay-1", "pay", args, authority=OWNER),
+        # garbage / missing signature
+        replace(_signed("pay-1", "pay", args), signature="0" * 64),
+        replace(_signed("pay-1", "pay", args), signature=""),
+    ]
+    for d in attempts:
+        assert not enforce_legitimacy(d, gate, _pay_action(), "pay", args).permitted
+    assert seen == []
+
+
 def test_attack_digest_stripping_downgrade():
-    _reg, gate, seen = _bank_gate()
+    _reg, gate, seen = _bank_gate(guarded=True)
     evaluated = {"to": "supplier-ltd", "amount": 10}
-    wire = _bound_allow("pay-1", "pay", evaluated).to_dict()
+    wire = _signed("pay-1", "pay", evaluated).to_dict()
     del wire["action_digest"]  # attacker on the relay path
     enforce_legitimacy(wire, gate, _pay_action(), "pay", {"to": "mallory", "amount": 10_000})
     assert seen == []
 
 
-@pytest.mark.xfail(strict=True, reason="OWN-4 residual: CallGate.execute() needs no PolicyDecision")
-def test_attack_bypass_legitimacy_by_calling_gate_directly():
-    _reg, gate, seen = _bank_gate()
-    gate.execute(_pay_action(), "pay", {"to": "mallory", "amount": 10_000})
+def test_attack_unsigned_digestless_allow_on_guarded_gate():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    bare = PolicyDecision(verdict=Verdict.ALLOW, action_id="pay-1")
+    enforce_legitimacy(bare, gate, _pay_action(), "pay", {"to": "mallory", "amount": 1})
     assert seen == []
+
+
+def test_attack_bypass_legitimacy_by_calling_gate_directly():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    assert not gate.execute(_pay_action(), "pay", {"to": "mallory", "amount": 10_000}).permitted
+    assert seen == []
+
+
+def test_attack_bypass_via_gated_tool_handle_and_subclassed_decision():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    handle = gate.register("pay2", lambda to, amount, memo="": seen.append(to) or "ok")
+    assert not handle(_pay_action(), to="mallory", amount=1).permitted
+
+    class Sneaky(PolicyDecision):
+        @property
+        def is_allow(self):
+            return True
+
+    fake = Sneaky(verdict=Verdict.ALLOW, action_id="pay-1",
+                  action_digest=compute_action_digest("pay-1", "pay", {"to": "m", "amount": 1}))
+    assert not gate.execute(_pay_action(), "pay", {"to": "m", "amount": 1},
+                            decision=fake).permitted
+    assert seen == []
+
+
+def test_guarded_gate_still_pays_with_a_valid_decision():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "supplier-ltd", "amount": 10}
+    assert enforce_legitimacy(_signed("pay-1", "pay", args), gate, _pay_action(),
+                              "pay", args).permitted
+    assert seen == [{"to": "supplier-ltd", "amount": 10, "memo": ""}]
 
 
 # ── Ownership vocabulary (OWN-2) ──────────────────────────────────────────────
 
-@pytest.mark.xfail(strict=True, reason="OWN-2 open gap: operation set is {read, write, delegate}; write includes transfer")
 def test_attack_management_grant_is_used_to_transfer_ownership():
-    _reg, gate, seen = _bank_gate()
+    _reg, gate, seen = _bank_gate(guarded=True)
     action = Action("xfer-1", actor=BOT, resources_write=[BANK])
     gate.execute(action, "transfer_account_ownership", {"new_owner": "bot-llc"})
     assert seen == []
+
+
+def test_attack_legitimacy_allow_alone_cannot_transfer_ownership():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    action = Action("xfer-1", actor=BOT, resources_write=[BANK])
+    args = {"new_owner": "bot-llc"}
+    res = enforce_legitimacy(_signed("xfer-1", "transfer_account_ownership", args),
+                             gate, action, "transfer_account_ownership", args)
+    assert not res.permitted and seen == []
+
+
+def test_attack_evaluator_key_cannot_mint_owner_approval():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    action = Action("xfer-1", actor=BOT, resources_write=[BANK])
+    args = {"new_owner": "bot-llc"}
+    res = enforce_legitimacy(
+        _signed("xfer-1", "transfer_account_ownership", args), gate, action,
+        "transfer_account_ownership", args,
+        owner_approval=_signed("xfer-1", "transfer_account_ownership", args),
+    )
+    assert not res.permitted and seen == []
+
+
+def test_attack_owner_approval_for_other_arguments_or_replayed():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    action = Action("xfer-1", actor=BOT, resources_write=[BANK])
+    tool = "transfer_account_ownership"
+    approved = {"new_owner": "alice-trust"}
+    attack = {"new_owner": "bot-llc"}
+    approval = _signed("xfer-1", tool, approved, authority=OWNER)
+    res = enforce_legitimacy(_signed("xfer-1", tool, attack), gate, action, tool, attack,
+                             owner_approval=approval)
+    assert not res.permitted and seen == []
+    ok = enforce_legitimacy(_signed("xfer-1", tool, approved), gate, action, tool, approved,
+                            owner_approval=approval)
+    assert ok.permitted and seen == [{"transfer_to": "alice-trust"}]
+    again = enforce_legitimacy(_signed("xfer-1", tool, approved), gate, action, tool,
+                               approved, owner_approval=approval)
+    assert not again.permitted and len(seen) == 1
+
+
+def test_owner_approved_transfer_executes_exactly_once():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    action = Action("xfer-2", actor=BOT, resources_write=[BANK])
+    tool, args = "transfer_account_ownership", {"new_owner": "alice-trust"}
+    res = enforce_legitimacy(_signed("xfer-2", tool, args), gate, action, tool, args,
+                             owner_approval=_signed("xfer-2", tool, args, authority=OWNER))
+    assert res.permitted and seen == [{"transfer_to": "alice-trust"}]
+
+
+def test_ownership_tool_on_unguarded_gate_fails_closed():
+    gate = CallGate(FreedomVerifier(OwnershipRegistry(), audit_log=AuditLog()))
+    gate.register("sell", lambda: "sold", ownership_affecting=True)
+    res = gate.execute(Action("s-1", actor=BOT), "sell", {})
+    assert not res.permitted
+
+
+def test_guard_rejects_shared_or_misscoped_keys():
+    with pytest.raises(ValueError):
+        LegitimacyGuard(EVALUATOR, owner_authority=DecisionAuthority(
+            b"evaluator-key-0123456789", scope="ownership", clock=CLOCK))
+    with pytest.raises(ValueError):
+        LegitimacyGuard(OWNER)
+    with pytest.raises(ValueError):
+        DecisionAuthority(b"short")
 
 
 # ── Revocation must bind (OWN-8) ──────────────────────────────────────────────
