@@ -59,4 +59,4 @@ jobs:
         uses: model-checking/kani-github-action@v1
         with:
           working-directory: authgate-kernel
-          args: --lib --harness ${{ matrix.harness }}
+          args: --lib -Z stubbing --harness ${{ matrix.harness }}

@@ -13,6 +13,18 @@ mod proofs {
         ResourceWire,
     };
 
+    // Kani issue #4507 (open): since rust-lang/rust#148789, `format!` makes Kani hang because
+    // `alloc::fmt::format` sizes its String from `Arguments::estimated_capacity`, which the
+    // solver cannot resolve. That value is only a hint for the first allocation, so a constant
+    // changes no result. Workaround from the issue thread; needs `cargo kani -Z stubbing`.
+    // Remove once the issue is fixed upstream.
+    fn no_hint<'a>(_args: &core::fmt::Arguments<'a>) -> usize
+    where
+        'a: 'a,
+    {
+        0
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────────
 
     fn human(name: &str) -> EntityWire {
@@ -93,6 +105,7 @@ mod proofs {
         ($name:ident, $field:ident) => {
             #[kani::proof]
             #[kani::solver(cadical)]
+            #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
             fn $name() {
                 let registry = minimal_registry_with_owner();
                 let mut action = base_action();
@@ -122,6 +135,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_ownerless_machine_blocked() {
         let registry = OwnershipRegistryWire {
             trust_domains: vec![],
@@ -138,6 +152,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_machine_governs_human_blocked() {
         let registry = minimal_registry_with_owner();
         let mut action = base_action();
@@ -151,6 +166,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_public_resource_read_permitted() {
         let public_res = ResourceWire {
             name: "public_data".to_string(),
@@ -171,6 +187,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_write_denied_without_claim() {
         let res = file_resource("secret");
         let registry = OwnershipRegistryWire {
@@ -192,6 +209,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_read_denied_without_claim() {
         let res = file_resource("private");
         let registry = OwnershipRegistryWire {
@@ -213,6 +231,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_delegation_denied_without_delegate_claim() {
         let res = file_resource("data");
         let registry = OwnershipRegistryWire {
@@ -234,6 +253,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_permitted_deterministic() {
         let registry = minimal_registry_with_owner();
         let action = base_action();
@@ -249,6 +269,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_permitted_implies_no_violations() {
         let registry = minimal_registry_with_owner();
         let action = base_action();
@@ -262,6 +283,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_blocked_implies_violations_non_empty() {
         let registry = minimal_registry_with_owner();
         let mut action = base_action();
@@ -280,6 +302,7 @@ mod proofs {
 
     #[kani::proof]
     #[kani::solver(cadical)]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_plan_permitted_means_no_forbidden_flags() {
         let registry = minimal_registry_with_owner();
         let ok = base_action();
