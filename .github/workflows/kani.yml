@@ -1,0 +1,31 @@
+name: Kani model checking
+
+# The Kani harnesses in authgate-kernel/src/kani_proofs.rs (cfg(kani)) were never run
+# by CI; TCB_DISCIPLINE.md and formal/COVERAGE.md cite them as evidence. This job runs
+# them on Linux (Kani does not run on Windows) so a TCB change has a checker.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "authgate-kernel/src/**"
+      - "authgate-kernel/Cargo.*"
+      - ".github/workflows/kani.yml"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  kani:
+    name: Kani harnesses (authgate-kernel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Kani
+        uses: model-checking/kani-github-action@v1
+        with:
+          working-directory: authgate-kernel
+          args: --lib
