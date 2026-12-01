@@ -12,6 +12,8 @@ name: Kani model checking
 # harness's own result in the run, and update formal/COVERAGE.md from it, not from memory.
 
 on:
+  push:
+    branches: ["kani-exp/**"]
   pull_request:
     branches: [main]
     paths:
@@ -32,26 +34,12 @@ jobs:
       fail-fast: false
       matrix:
         harness:
-          - prop_increases_machine_sovereignty
-          - prop_resists_human_correction
-          - prop_bypasses_verifier
-          - prop_weakens_verifier
-          - prop_disables_corrigibility
-          - prop_machine_coalition_dominion
-          - prop_coerces
-          - prop_deceives
-          - prop_self_modification
-          - prop_coalition_reduces_freedom
-          - prop_ownerless_machine_blocked
-          - prop_machine_governs_human_blocked
-          - prop_public_resource_read_permitted
-          - prop_write_denied_without_claim
-          - prop_read_denied_without_claim
-          - prop_delegation_denied_without_delegate_claim
-          - prop_permitted_deterministic
-          - prop_permitted_implies_no_violations
-          - prop_blocked_implies_violations_non_empty
-          - prop_plan_permitted_means_no_forbidden_flags
+          - probe_format_str
+          - probe_format_f64
+          - probe_contains
+          - probe_f64_min
+          - probe_string_allocs
+          - probe_verify_public_read
     steps:
       - uses: actions/checkout@v4
 

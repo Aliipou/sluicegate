@@ -324,4 +324,66 @@ mod proofs {
                 "if permitted, no sovereignty flag was set");
         }
     }
+
+    // ── Experiment (kani-exp/probes): isolate which construct is expensive ──
+    #[kani::proof]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    fn probe_format_str() {
+        let s = format!("FORBIDDEN ({})", "x");
+        assert!(s.len() == 13);
+    }
+
+    #[kani::proof]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    fn probe_format_f64() {
+        let s = format!("{:.2}", 1.0_f64);
+        assert!(!s.is_empty());
+    }
+
+    #[kani::proof]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    fn probe_contains() {
+        let s = String::from("FORBIDDEN (x)");
+        assert!(s.contains("FORBIDDEN"));
+    }
+
+    #[kani::proof]
+    fn probe_f64_min() {
+        let a = 1.0_f64;
+        let b = 1.0_f64;
+        assert!(a.min(b) == 1.0);
+        assert!(!(b < 0.8));
+    }
+
+    #[kani::proof]
+    fn probe_string_allocs() {
+        let r = ResourceWire {
+            name: "public_data".to_string(),
+            rtype: "file".to_string(),
+            scope: String::new(),
+            is_public: true,
+            ifc_label: String::new(),
+            trust_domain: None,
+        };
+        let v = vec![r];
+        assert!(v.len() == 1);
+    }
+
+    #[kani::proof]
+    #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
+    fn probe_verify_public_read() {
+        let r = ResourceWire {
+            name: "public_data".to_string(),
+            rtype: "file".to_string(),
+            scope: String::new(),
+            is_public: true,
+            ifc_label: String::new(),
+            trust_domain: None,
+        };
+        let registry = minimal_registry_with_owner();
+        let mut action = base_action();
+        action.resources_read = vec![r];
+        let result = engine::verify(&registry, &action);
+        assert!(result.permitted);
+    }
 }
