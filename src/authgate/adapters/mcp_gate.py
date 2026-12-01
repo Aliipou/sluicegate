@@ -75,6 +75,23 @@ class MCPGate:
         Verify an MCP tool call. Returns MCPGateResult.
         Call result.raise_if_blocked() to enforce the decision.
         """
+        if not (call.resources_read or call.resources_write or call.resources_execute):
+            # Fail closed: a call that declares no resource is not "nothing to
+            # check", it is a call nobody has bound to any authority.
+            verification = VerificationResult(
+                action_id=f"mcp:{call.tool_name}",
+                permitted=False,
+                violations=("no resource declared for this tool call",),
+                warnings=(),
+                confidence=0.0,
+                requires_human_arbitration=False,
+            )
+            return MCPGateResult(
+                permitted=False,
+                verification=verification,
+                tool_name=call.tool_name,
+                error_message="no resource declared for this tool call",
+            )
         action = Action(
             action_id=f"mcp:{call.tool_name}",
             actor=self._actor,
@@ -121,14 +138,22 @@ class MCPGate:
         """
         Return a wrapped version of handler that gates on verify() before calling through.
 
-        resource_mapper(tool_name, arguments) -> (reads, writes, executes) — optional callable
-        that maps tool arguments to resource lists. If None, no resource claims are checked
-        (only sovereignty flags and ownership are verified).
+        resource_mapper(tool_name, arguments) -> (reads, writes, executes): owner-supplied
+        callable mapping tool arguments to resource lists. It is REQUIRED: without one
+        (or if it raises or yields no resource) the wrapped handler refuses to run, because
+        a call bound to no resource is bound to no authority.
         """
         def gated(*args: Any, **kwargs: Any) -> Any:
-            reads, writes, executes = [], [], []
-            if resource_mapper is not None:
+            if resource_mapper is None:
+                raise PermissionError(
+                    f"MCP tool '{tool_name}' refused: wrap_handler has no resource_mapper"
+                )
+            try:
                 reads, writes, executes = resource_mapper(tool_name, kwargs)
+            except Exception as exc:
+                raise PermissionError(
+                    f"MCP tool '{tool_name}' refused: resource_mapper failed: {exc}"
+                ) from exc
             self.call_tool(
                 tool_name, kwargs,
                 resources_read=reads,

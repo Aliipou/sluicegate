@@ -215,9 +215,11 @@ def test_mcp_gate_wrap_handler_with_and_without_mapper():
     bot = _machine_with_claim(reg, alice, res)
     gate = MCPGate(FreedomVerifier(reg), actor=bot)
 
-    # Without mapper: no resource claims checked, handler runs
+    # Without mapper: fail closed. A call bound to no resource is bound to no
+    # authority (validation review 2026-12-01; this used to run the handler).
     plain = gate.wrap_handler("noop", lambda **kw: "ran")
-    assert plain() == "ran"
+    with pytest.raises(PermissionError):
+        plain()
 
     # With mapper: maps args -> (reads, writes, executes)
     def mapper(name, kwargs):

@@ -334,9 +334,16 @@ class OwnershipRegistry:
     def best_claim(
         self, holder: Entity, resource: Resource, operation: str
     ) -> RightsClaim | None:
+        from authgate.kernel.entities import scope_contains
+
+        # A claim only covers the scope it was granted for: a claim on
+        # ("scratch", "/tmp/bot/") must not cover ("scratch", "/etc/shadow").
+        # claims_for() indexes by resource *name*, so scope is checked here.
         candidates = [
             c for c in self.claims_for(holder, resource)
-            if c.covers(operation) and self._delegation_chain_valid(c)
+            if c.covers(operation)
+            and scope_contains(c.resource.scope, resource.scope)
+            and self._delegation_chain_valid(c)
         ]
         if not candidates:
             return None
