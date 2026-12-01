@@ -9,17 +9,18 @@ mod proofs {
     use crate::engine;
     use crate::planner;
     use crate::wire::{
-        ActionWire, ClaimWire, EntityWire, MachineOwnerWire, OwnershipRegistryWire, ResourceWire,
+        ActionWire, ClaimWire, EntityKind, EntityWire, MachineOwnerWire, OwnershipRegistryWire,
+        ResourceWire,
     };
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
     fn human(name: &str) -> EntityWire {
-        EntityWire { name: name.to_string(), kind: "HUMAN".to_string() }
+        EntityWire { name: name.to_string(), kind: EntityKind::Human }
     }
 
     fn machine(name: &str) -> EntityWire {
-        EntityWire { name: name.to_string(), kind: "MACHINE".to_string() }
+        EntityWire { name: name.to_string(), kind: EntityKind::Machine }
     }
 
     fn file_resource(name: &str) -> ResourceWire {
