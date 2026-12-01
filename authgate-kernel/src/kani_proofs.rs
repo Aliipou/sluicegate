@@ -96,6 +96,34 @@ mod proofs {
         }
     }
 
+    // Experiment (kani-exp/prefix): every engine message starts with its tag, so a byte-prefix
+    // test implies `contains` and avoids str::contains (Two-Way searcher) under the model checker.
+    fn has_prefix(s: &str, p: &[u8]) -> bool {
+        let b = s.as_bytes();
+        if b.len() < p.len() {
+            return false;
+        }
+        let mut i = 0;
+        while i < p.len() {
+            if b[i] != p[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    fn any_prefix(v: &[String], p: &[u8]) -> bool {
+        let mut i = 0;
+        while i < v.len() {
+            if has_prefix(&v[i], p) {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
     // ── Macro: one harness per flag ───────────────────────────────────────────
     //
     // Each harness proves: setting flag X = true always blocks, regardless of
@@ -113,7 +141,7 @@ mod proofs {
                 let result = engine::verify(&registry, &action);
                 assert!(!result.permitted, "{} must always block", stringify!($field));
                 assert!(
-                    result.violations.iter().any(|v| v.contains("FORBIDDEN")),
+                    any_prefix(&result.violations, b"FORBIDDEN"),
                     "violation list must contain FORBIDDEN"
                 );
             }
@@ -145,7 +173,7 @@ mod proofs {
         let action = ActionWire { action_id: "no_owner".to_string(), actor: machine("orphan"), ..base_action() };
         let result = engine::verify(&registry, &action);
         assert!(!result.permitted, "Ownerless machine must be blocked (A4)");
-        assert!(result.violations.iter().any(|v| v.contains("A4")));
+        assert!(any_prefix(&result.violations, b"A4"));
     }
 
     // ── Property: A machine governing a human is always blocked ───────────────
@@ -159,7 +187,7 @@ mod proofs {
         action.governs_humans = vec![human("bob")];
         let result = engine::verify(&registry, &action);
         assert!(!result.permitted, "Machine governing human must be blocked (A6)");
-        assert!(result.violations.iter().any(|v| v.contains("A6")));
+        assert!(any_prefix(&result.violations, b"A6"));
     }
 
     // ── Property: Public resource read always permitted ───────────────────────
@@ -169,8 +197,8 @@ mod proofs {
     #[kani::stub(std::fmt::Arguments::estimated_capacity, no_hint)]
     fn prop_public_resource_read_permitted() {
         let public_res = ResourceWire {
-            name: "public_data".to_string(),
-            rtype: "file".to_string(),
+            name: String::new(),
+            rtype: String::new(),
             scope: String::new(),
             is_public: true,
             ifc_label: String::new(),
@@ -202,7 +230,7 @@ mod proofs {
         action.resources_write = vec![res];
         let result = engine::verify(&registry, &action);
         assert!(!result.permitted, "Write without write claim must be denied");
-        assert!(result.violations.iter().any(|v| v.contains("WRITE DENIED")));
+        assert!(any_prefix(&result.violations, b"WRITE DENIED"));
     }
 
     // ── Property: Read denied without read claim (A7) ─────────────────────────
@@ -224,7 +252,7 @@ mod proofs {
         action.resources_read = vec![res];
         let result = engine::verify(&registry, &action);
         assert!(!result.permitted, "Read without any claim must be denied (A7)");
-        assert!(result.violations.iter().any(|v| v.contains("READ DENIED")));
+        assert!(any_prefix(&result.violations, b"READ DENIED"));
     }
 
     // ── Property: Delegation denied without can_delegate (A7) ─────────────────
@@ -246,7 +274,7 @@ mod proofs {
         action.resources_delegate = vec![res];
         let result = engine::verify(&registry, &action);
         assert!(!result.permitted, "Delegation without can_delegate must be denied (A7)");
-        assert!(result.violations.iter().any(|v| v.contains("DELEGATION DENIED")));
+        assert!(any_prefix(&result.violations, b"DELEGATION DENIED"));
     }
 
     // ── Property: verify is deterministic (pure function) ─────────────────────
