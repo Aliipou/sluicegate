@@ -92,6 +92,7 @@ mod proofs {
     macro_rules! forbidden_flag_harness {
         ($name:ident, $field:ident) => {
             #[kani::proof]
+            #[kani::solver(cadical)]
             fn $name() {
                 let registry = minimal_registry_with_owner();
                 let mut action = base_action();
@@ -120,6 +121,7 @@ mod proofs {
     // ── Property: Ownerless machine is always blocked ─────────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_ownerless_machine_blocked() {
         let registry = OwnershipRegistryWire {
             trust_domains: vec![],
@@ -135,6 +137,7 @@ mod proofs {
     // ── Property: A machine governing a human is always blocked ───────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_machine_governs_human_blocked() {
         let registry = minimal_registry_with_owner();
         let mut action = base_action();
@@ -147,6 +150,7 @@ mod proofs {
     // ── Property: Public resource read always permitted ───────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_public_resource_read_permitted() {
         let public_res = ResourceWire {
             name: "public_data".to_string(),
@@ -166,6 +170,7 @@ mod proofs {
     // ── Property: Write denied without write claim ────────────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_write_denied_without_claim() {
         let res = file_resource("secret");
         let registry = OwnershipRegistryWire {
@@ -186,6 +191,7 @@ mod proofs {
     // ── Property: Read denied without read claim (A7) ─────────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_read_denied_without_claim() {
         let res = file_resource("private");
         let registry = OwnershipRegistryWire {
@@ -206,6 +212,7 @@ mod proofs {
     // ── Property: Delegation denied without can_delegate (A7) ─────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_delegation_denied_without_delegate_claim() {
         let res = file_resource("data");
         let registry = OwnershipRegistryWire {
@@ -226,6 +233,7 @@ mod proofs {
     // ── Property: verify is deterministic (pure function) ─────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_permitted_deterministic() {
         let registry = minimal_registry_with_owner();
         let action = base_action();
@@ -240,6 +248,7 @@ mod proofs {
     // ── Property: if permitted, violations list is empty ─────────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_permitted_implies_no_violations() {
         let registry = minimal_registry_with_owner();
         let action = base_action();
@@ -252,6 +261,7 @@ mod proofs {
     // ── Property: if blocked, violations list is non-empty ───────────────────
 
     #[kani::proof]
+    #[kani::solver(cadical)]
     fn prop_blocked_implies_violations_non_empty() {
         let registry = minimal_registry_with_owner();
         let mut action = base_action();
@@ -269,7 +279,7 @@ mod proofs {
     // PROOF: guaranteed by prop_increases_machine_sovereignty + planner short-circuit.
 
     #[kani::proof]
-    #[kani::unwind(4)]
+    #[kani::solver(cadical)]
     fn prop_plan_permitted_means_no_forbidden_flags() {
         let registry = minimal_registry_with_owner();
         let ok = base_action();
