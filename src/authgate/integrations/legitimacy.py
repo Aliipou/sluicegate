@@ -16,6 +16,9 @@ Compat: `authgate.integrations.fdk` re-exports this module.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -23,6 +26,30 @@ from typing import Any
 from authgate.kernel.call_gate import CallGate, GateResult
 
 _ALLOWED_VERDICTS = frozenset({"ALLOW", "DENY", "DEFER"})
+_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def compute_action_digest(
+    action_id: str,
+    tool_name: str,
+    arguments: dict[str, Any] | None,
+) -> str:
+    """SHA-256 over the canonical JSON of (action_id, tool_name, arguments).
+
+    The legitimacy evaluator computes this over the call it judged; AuthGate
+    recomputes it over the call it is about to execute. Equal digests mean the
+    verdict is about these exact parameters, not merely about an id the agent
+    chose. Raises TypeError/ValueError for arguments that are not plain JSON;
+    callers treat that as a contract error (fail-closed).
+    """
+    canonical = json.dumps(
+        {"action_id": action_id, "tool_name": tool_name, "arguments": arguments or {}},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class Verdict(StrEnum):
@@ -47,13 +74,14 @@ class PolicyDecision:
     reasons: tuple[str, ...] = ()
     axiom_trace: tuple[str, ...] = ()
     fail_closed: bool = False
+    action_digest: str = ""
 
     @property
     def is_allow(self) -> bool:
         return self.verdict is Verdict.ALLOW and not self.fail_closed
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "verdict": self.verdict.value,
             "action_id": self.action_id,
             "actor": self.actor,
@@ -61,6 +89,9 @@ class PolicyDecision:
             "axiom_trace": list(self.axiom_trace),
             "fail_closed": self.fail_closed,
         }
+        if self.action_digest:
+            out["action_digest"] = self.action_digest
+        return out
 
 
 def parse_policy_decision(payload: Any) -> PolicyDecision:
@@ -75,6 +106,13 @@ def parse_policy_decision(payload: Any) -> PolicyDecision:
     action_id = payload.get("action_id")
     if not isinstance(action_id, str) or not action_id.strip():
         raise PolicyContractError("PolicyDecision.action_id must be a non-empty string")
+    action_digest = payload.get("action_digest", "")
+    if action_digest != "" and (
+        not isinstance(action_digest, str) or not _DIGEST_RE.match(action_digest)
+    ):
+        raise PolicyContractError(
+            "PolicyDecision.action_digest must be 64 lowercase hex characters"
+        )
     return PolicyDecision(
         verdict=Verdict(verdict),
         action_id=action_id,
@@ -82,6 +120,7 @@ def parse_policy_decision(payload: Any) -> PolicyDecision:
         reasons=tuple(payload.get("reasons") or ()),
         axiom_trace=tuple(payload.get("axiom_trace") or ()),
         fail_closed=bool(payload.get("fail_closed", False)),
+        action_digest=action_digest,
     )
 
 
@@ -91,8 +130,24 @@ def enforce_legitimacy(
     action: Any,
     tool_name: str,
     arguments: dict[str, Any] | None = None,
+    *,
+    require_digest: bool = False,
 ) -> GateResult:
-    """Lattice meet: run CallGate only on explicit ALLOW bound to this action."""
+    """Lattice meet: run CallGate only on explicit ALLOW bound to this action.
+
+    Binding, in order:
+      1. the action must carry a non-empty string ``action_id`` (fail-closed;
+         an action object without one used to skip the id check entirely);
+      2. ``decision.action_id`` must equal it;
+      3. if the decision carries ``action_digest`` -- or ``require_digest`` is
+         set -- it must equal ``compute_action_digest(action_id, tool_name,
+         arguments)``, so an ALLOW judged for one set of arguments cannot
+         authorise the same id with different arguments.
+
+    ``require_digest`` defaults to False only for compatibility with
+    evaluators that do not emit a digest yet. THREAT_MODEL.md section 7
+    (OWN-4) assumes it is True for any value-bearing tool.
+    """
     try:
         parsed = (
             decision
@@ -115,7 +170,16 @@ def enforce_legitimacy(
         )
 
     expected_id = getattr(action, "action_id", None)
-    if expected_id is not None and parsed.action_id != expected_id:
+    if not isinstance(expected_id, str) or not expected_id.strip():
+        return GateResult(
+            permitted=False,
+            denied_reason=(
+                "legitimacy binding error: action has no action_id, "
+                "so the decision cannot be bound to it"
+            ),
+            tool_name=tool_name,
+        )
+    if parsed.action_id != expected_id:
         return GateResult(
             permitted=False,
             denied_reason=(
@@ -124,6 +188,32 @@ def enforce_legitimacy(
             ),
             tool_name=tool_name,
         )
+
+    if parsed.action_digest or require_digest:
+        if not parsed.action_digest:
+            return GateResult(
+                permitted=False,
+                denied_reason="legitimacy binding error: decision carries no action_digest",
+                tool_name=tool_name,
+            )
+        try:
+            actual = compute_action_digest(expected_id, tool_name, arguments)
+        except (TypeError, ValueError) as exc:
+            return GateResult(
+                permitted=False,
+                denied_reason=f"legitimacy binding error: arguments not canonicalizable: {exc}",
+                tool_name=tool_name,
+            )
+        if actual != parsed.action_digest:
+            return GateResult(
+                permitted=False,
+                denied_reason=(
+                    "legitimacy binding error: action_digest does not match the "
+                    "tool call being executed (arguments or tool differ from what "
+                    "was evaluated)"
+                ),
+                tool_name=tool_name,
+            )
 
     return gate.execute(action, tool_name, arguments)
 

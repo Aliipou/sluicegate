@@ -168,14 +168,17 @@ class TestRevocationImmediate:
         registry.revoke_all(bot.name)
         assert not v.verify(Action("after",  actor=bot, resources_read=[codebase])).permitted
 
-    def test_frozen_verifier_unaffected_by_revocation(self):
+    def test_frozen_verifier_sees_revocation(self):
+        # Semantics changed (THREAT_MODEL OWN-8): freeze still isolates grants
+        # made after the snapshot, but an owner's revocation reaches every live
+        # snapshot. Previously this asserted the opposite, which meant that with
+        # the default freeze=True an owner could not revoke a running agent.
         _, bot, codebase, _, _, registry = _build_env()
         v = FreedomVerifier(registry, freeze=True)  # snapshot taken now
 
-        registry.revoke_all(bot.name)  # mutate original after freeze
+        registry.revoke_all(bot.name)  # revoke on the original after freeze
 
-        # Frozen verifier still uses its snapshot
-        assert v.verify(Action("after", actor=bot, resources_read=[codebase])).permitted
+        assert not v.verify(Action("after", actor=bot, resources_read=[codebase])).permitted
 
 
 # ═══════════════════════════════════════════════════════════════════════════

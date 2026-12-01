@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import threading
+import weakref
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -47,6 +48,11 @@ class OwnershipRegistry:
     _identity_tokens: dict[tuple[str, str], str | None] = field(
         default_factory=dict, init=False, repr=False
     )
+    # Live frozen snapshots of this registry (weak references). Revocations on
+    # this registry are pushed into them; grants are not. See freeze().
+    _snapshots: list[weakref.ref[OwnershipRegistry]] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         # Rebuild index from any pre-populated _claims (e.g. snapshot copy)
@@ -63,6 +69,15 @@ class OwnershipRegistry:
         the snapshot (add_claim, delegate, register_machine) raises RuntimeError.
 
         Eliminates TOCTOU: freeze once, verify many times against the same state.
+
+        Revocation is the one exception, by design: revoke_all / revoke_on_resource
+        / revoke_cascading called on the original are also applied to every live
+        snapshot. Revocation only removes authority, so it cannot reopen the
+        window freezing closes (a grant appearing mid-verification); without it,
+        an owner's revocation had no effect on a running FreedomVerifier built
+        with the default freeze=True until the verifier was rebuilt
+        (THREAT_MODEL.md OWN-8). Grants, delegations and registrations made after
+        freezing are still NOT applied to snapshots.
         """
         with self._lock:
             # Deep-copy claims so advance_epoch on the original cannot affect the snapshot.
@@ -75,7 +90,19 @@ class OwnershipRegistry:
             )
             snapshot._identity_tokens = dict(self._identity_tokens)  # C-1: preserve token registry
             snapshot._frozen = True
+            self._snapshots = [r for r in self._snapshots if r() is not None]
+            self._snapshots.append(weakref.ref(snapshot))
             return snapshot
+
+    def _propagate_revocation(self, apply: Callable[[OwnershipRegistry], int]) -> None:
+        """Apply a revocation to every live snapshot (and theirs, recursively)."""
+        with self._lock:
+            live = [r() for r in self._snapshots]
+            self._snapshots = [r for r in self._snapshots if r() is not None]
+        for snap in live:
+            if snap is not None:
+                apply(snap)
+                snap._propagate_revocation(apply)
 
     def _check_mutable(self) -> None:
         if self._frozen:
@@ -356,8 +383,16 @@ class OwnershipRegistry:
         return list(self._conflicts)
 
     def revoke_all(self, holder_name: str) -> int:
-        """Revoke all claims held by holder_name. Returns count revoked."""
+        """Revoke all claims held by holder_name. Returns count revoked.
+
+        Also applied to live frozen snapshots (see freeze()).
+        """
         self._check_mutable()
+        n = self._revoke_all_impl(holder_name)
+        self._propagate_revocation(lambda r: r._revoke_all_impl(holder_name))
+        return n
+
+    def _revoke_all_impl(self, holder_name: str) -> int:
         with self._lock:
             to_remove = [c for c in self._claims if c.holder.name == holder_name]
             for c in to_remove:
@@ -366,8 +401,18 @@ class OwnershipRegistry:
             return len(to_remove)
 
     def revoke_on_resource(self, holder_name: str, resource_name: str) -> int:
-        """Revoke all claims held by holder_name on resource_name. Returns count revoked."""
+        """Revoke all claims held by holder_name on resource_name. Returns count revoked.
+
+        Also applied to live frozen snapshots (see freeze()).
+        """
         self._check_mutable()
+        n = self._revoke_on_resource_impl(holder_name, resource_name)
+        self._propagate_revocation(
+            lambda r: r._revoke_on_resource_impl(holder_name, resource_name)
+        )
+        return n
+
+    def _revoke_on_resource_impl(self, holder_name: str, resource_name: str) -> int:
         with self._lock:
             to_remove = [
                 c for c in self._claims
@@ -387,8 +432,15 @@ class OwnershipRegistry:
 
         Traverses the delegation lineage graph: any claim whose delegated_by chain
         includes holder_name is also revoked. Returns total count revoked.
+
+        Also applied to live frozen snapshots (see freeze()).
         """
         self._check_mutable()
+        n = self._revoke_cascading_impl(holder_name)
+        self._propagate_revocation(lambda r: r._revoke_cascading_impl(holder_name))
+        return n
+
+    def _revoke_cascading_impl(self, holder_name: str) -> int:
         with self._lock:
             total = 0
             revoked_names: set[str] = {holder_name}

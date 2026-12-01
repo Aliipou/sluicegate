@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Aliipou/authgate-kernel/spec/policy_decision.schema.json",
   "title": "PolicyDecision",
-  "description": "The boundary contract between the Freedom Decision Kernel (FDK) and AuthGate. FDK answers 'is this action legitimate?' and emits this object; AuthGate consumes it and runs its capability gate ONLY on an explicit ALLOW. The two products share this schema, not code. FDK is deterministic (categorical verdict), so there is intentionally NO 'confidence' field — DEFER already expresses 'unsure, ask a human'.",
+  "description": "The boundary contract between the Freedom Decision Kernel (FDK) and AuthGate. FDK answers 'is this action legitimate?' and emits this object; When a caller composes the two through enforce_legitimacy(), AuthGate runs its capability gate ONLY on an explicit ALLOW bound to the action being executed. Composition is the caller's choice: CallGate.execute() called directly does not require a PolicyDecision (see THREAT_MODEL.md section 7, OWN-4). The two products share this schema, not code. FDK is deterministic (categorical verdict), so there is intentionally NO 'confidence' field — DEFER already expresses 'unsure, ask a human'.",
   "type": "object",
   "required": ["verdict", "action_id"],
   "additionalProperties": true,
@@ -16,6 +16,11 @@
       "type": "string",
       "minLength": 1,
       "description": "Identifier of the action this verdict is about. AuthGate binds the decision to the action it executes: a verdict for action X must not authorise action Y."
+    },
+    "action_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Optional. SHA-256 (lowercase hex) of the canonical JSON {action_id, tool_name, arguments} the evaluator judged (sorted keys, no whitespace, UTF-8, no NaN). When present, AuthGate recomputes it over the call it is about to execute and refuses on mismatch, so a verdict about one set of arguments cannot authorise different arguments under the same action_id. Reference implementation: authgate.integrations.legitimacy.compute_action_digest."
     },
     "actor": {
       "type": "string",
