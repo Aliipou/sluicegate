@@ -57,6 +57,7 @@ def test_parser_accepts_fully_populated_schema_payload():
     payload = {
         "verdict": "DENY",
         "action_id": "a-1",
+        "action_digest": "0" * 64,
         "actor": "agent-7",
         "reasons": ["A7: no delegation"],
         "axiom_trace": ["A7"],

@@ -354,3 +354,70 @@ from the Python source.
 **Trade-offs accepted:** Previously accepted plans that used unknown labels are now rejected. Claim expiry is not checked in `verify_spawn` (no clock there). Deleting the field was the alternative.
 
 **Revisit when:** Labels become a closed enum on the wire, or spawn gets a clock for expiry.
+
+## Signed single-use decisions, derived actions, scope-aware claims (2026-12-01)
+
+**Decision:** Four changes in the Python layer, none in the Rust TCB.
+(1) `PolicyDecision` carries `nonce`, `expires_at` and an HMAC-SHA256 `signature` (`DecisionAuthority`); `LegitimacyGuard` installed through `CallGate(guard=...)` requires a valid signature, an unexpired decision, a digest, and a never-seen nonce, and the gate refuses any call without an admitted decision. (2) Tools registered `ownership_affecting=True` additionally need an approval signed by a separate owner key, bound to the same call. (3) `CallGate(derive_for=ENTITY)` builds the verified `Action` from the owner-declared `ToolBinding`; the caller's resources, rights and actor are ignored, and an unbound tool is refused. ABI scope comes from the verified resources, not `action_id`. (4) `OwnershipRegistry.best_claim` checks the claim's scope against the requested resource's scope. `MCPGate.wrap_handler` fails closed without a mapper.
+
+**Why:** `tests/test_attack_ownership.py` and `tests/test_attack_action_derivation.py` showed each of these was an attack that succeeded: forged or replayed ALLOW, direct gate calls, a write grant used to transfer ownership, a declared read used to run a delete tool, `action_id="/"` as ABI scope, and a claim on `scratch:/tmp/bot/` covering `scratch:/etc/shadow`.
+
+**Trade-offs accepted:** Guarded and derived modes are opt-in because flipping the defaults breaks every existing caller; the default gate keeps its old behaviour and the docs say so. HMAC is symmetric, so the verifier can also sign; an asymmetric scheme (Ed25519, as the Rust wire already assumes) is the alternative and would let the gate hold only a public key. The nonce store is in memory. One existing test pinned the fail-open `wrap_handler` default on purpose and was changed.
+
+**Not done, and the stop condition:** the Rust TCB is untouched. Two Rust changes are needed and each needs a design here first: (a) an ownership-affecting operation class in `capability.rs` / wire / `engine.rs` (OWN-2), and (b) `engine.rs::can_act` ignores `ResourceWire.scope` when matching claims (the bug fixed in Python `best_claim`). Before either lands, write the design, state which Kani harnesses, Lean theorems and TLA+ models it touches, and prove they still hold. If that evidence cannot be kept, stop and report instead of changing the TCB.
+
+**Revisit when:** the Rust operation class and scope-aware `can_act` are designed, or the defaults are flipped in a major version.
+
+## Revocation reaches Rust registry snapshots (2026-12-01)
+
+**Decision:** `OwnershipRegistry.inner` in `authgate-kernel/src/registry.rs` is now `Arc<Mutex<RegistryInner>>`. `freeze()` registers the snapshot (weakly) with its root; `revoke_all`, `revoke_on_resource` and `revoke_cascading` on the root replay on every live snapshot. A snapshot of a snapshot registers with the root. Lock order is root, then snapshot, in both `freeze` and revocation.
+
+**Why:** the Python kernel's v2.1 fix left the Rust registry with the same flaw (a verifier built on `freeze()` kept permitting after revocation). `registry.rs` is the PyO3 container, not a TCB file (`TCB.md`), so no TCB design entry was needed; `engine.rs`, `wire.rs`, `capability.rs`, `crypto.rs` and `verifier.rs` are unchanged.
+
+**Trade-offs accepted:** `cargo test` could not be run on this host (missing `dlltool`); verification is `cargo check`, a release `maturin build`, and `tests/test_revocation_audit.py` against the built wheel. Run the crate's tests and Kani where the toolchain exists before relying on this.
+
+**Revisit when:** `cargo test` / clippy have been run on a working toolchain, or the registry moves into the TCB.
+
+## Revoke-only deputy token and persisted spent nonces (2026-12-01)
+
+**Decision:** (1) New `POST /revoke` in `api/app.py`. It accepts `X-AuthGate-Admin` (the admin token) or `X-AuthGate-Revoke` (`AUTHGATE_REVOKE_TOKEN`). The revoke-only token is rejected by every other endpoint and is ignored if it equals the admin token. (2) `LegitimacyGuard(spent_path=...)` appends each spent nonce to a file, fsynced, and reloads unexpired entries at start-up; a write failure denies the call.
+
+**Why:** the API had no revoke endpoint at all, so the owner's off switch (OWN-8, OWN-12) existed only for in-process callers. Revocation only removes authority, the same argument that justifies replaying it on frozen snapshots, so a deputy credential that can revoke but never grant adds no new way to gain authority. Persisting nonces closes replay across a gate restart (7.5 item 6).
+
+**Trade-offs accepted:** the deputy token is one shared bearer secret: no per-deputy identity, rotation or audit entry. The spent-nonce file is local and single-writer; replicas would need a shared store. Neither change touches the Rust TCB.
+
+**Revisit when:** per-deputy credentials or a shared nonce store are needed, or the API moves to signed requests.
+
+## Joint owners, owner key rotation, ledger reconciliation (2026-12-01)
+
+**Decision:** Three Python-layer additions, none in the Rust TCB. (1) `LegitimacyGuard(owner_authorities=..., owner_threshold=M)`: an ownership-affecting call needs approvals from M distinct owner keys, each bound to the call; `owner_authority=` stays as 1-of-1. (2) `OwnerKeyRotation`: changing the owner key takes effect only after a delay and either the owner or the recovery key can cancel the other's proposal. (3) `integrations/reconcile.py`: compares external effects with admitted actions in the audit log.
+
+**Why:** these were the open questions in THREAT_MODEL 7.5 (joint ownership, key loss or compromise, A-CM). Each has a stated property and tests, including attacks (one owner counting twice, a thief with one key, an effect with no admission).
+
+**Trade-offs accepted:** keys are symmetric HMAC; rotation state is in memory; reconciliation detects but does not prevent, and only sees effects the external system records and tags (A-LEDGER).
+
+**Revisit when:** Ed25519 decisions replace HMAC, or rotation state needs persistence or an API.
+
+## DESIGN (not implemented): Rust ownership operation class and scope-aware `can_act` (2026-12-01)
+
+Status: **proposal only. No TCB file was changed.** Per TCB_DISCIPLINE.md a change to `engine.rs`, `capability.rs` or `wire.rs` needs this entry first, and it must keep the Kani, Lean and TLA+ evidence. If that evidence cannot be kept, stop and report instead of changing the TCB.
+
+**Problem 1: `engine.rs::can_act` ignores claim scope.** It matches claims on `(holder, resource.name, resource.rtype)` only (`engine.rs`, the `candidates` filter). A claim on `scratch` with scope `/tmp/bot/` therefore covers `scratch` at `/etc/shadow`. The Python kernel had the same bug and was fixed in `registry.best_claim` (a5c6a9e). The Rust crate has no `scope_contains` at all; the specification lives only in Python (`entities.scope_contains`) and in `formal/lean4/FreedomKernel/Scope.lean`.
+
+*Proposed change:* add a pure `scope_contains(parent: &str, child: &str) -> bool` (reject any `..` segment on either side, then equal-or-prefix-with-separator, empty parent matches all) and one more conjunct `&& scope_contains(&c.resource.scope, &resource.scope)` in the `candidates` filter. Net about 15 lines against the 500-line `engine.rs` ceiling (now 258).
+
+*Evidence that must still hold or be extended:* `prop_write_denied_without_claim`, `prop_read_denied_without_claim`, `prop_delegation_denied_without_delegate_claim`, `prop_permitted_deterministic`, `prop_permitted_implies_no_violations` (all in `kani_proofs.rs`): re-run, since the filter gets stricter and denial can only widen. New: a Kani harness that `scope_contains` is false for any traversal input and agrees with `Scope.lean` on bounded strings; a Lean theorem or a cross-check test tying the Rust function to the Lean spec; a conformance vector (claim on `/tmp/bot/`, request `/etc/shadow`, expect DENY). TLA+ (`AuthGateV3`) abstracts scope away, so it is unaffected but should say so.
+
+*Risk:* callers that relied on a scoped claim covering other scopes of the same resource name start being denied (the Python change had no such test casualty). Unscoped requests against a scoped claim are now denied.
+
+**Problem 2: no ownership-affecting operation class.** `Operation` is `{Read, Write, Delegate}` (`capability.rs`); `write` on a value-bearing resource already includes transfer, so OWN-1's non-amplification corollary only covers operations the model can name. The Python layer now handles this outside the TCB (signed owner approval, `ownership_affecting` tools, joint owners).
+
+*Proposed change:* add `Operation::Transfer` (sell, encumber, pledge, dispose, create-entity, create-key, per OWN-5) as a fourth variant, a `can_transfer` bit on `ClaimWire`, and a rule that `can_transfer` is never implied by `can_write`, not inherited through delegation unless the delegator holds it (the existing attenuation rule, extended by one bit).
+
+*Evidence that must still hold or be extended:* attenuation (`prop_attenuation_two_node`, `prop_chain.rs`, Lean `attenuation_transitive`, `MultiAgent.attenuated_trans`, `no_write_escalation`) all quantify over a fixed rights set and must be re-proved with the extra bit; the Lean `Chain.walk_rights` statements change shape; TLC `AuthGateV3` needs the fourth right in its state and a re-run of the attenuation property (MaxChainDepth=2). New property: *`write` never covers `transfer`* as a Kani harness and a Lean lemma.
+
+*Risk and cost:* this changes the wire format (`ClaimWire`, `ActionWire`) and every consumer, and the proofs above must be redone, not just re-run. It should land as its own PR with the proofs, behind a wire-version bump. Do not merge a partial version.
+
+**Recommended order:** Problem 1 first (small, mechanical, the bug is demonstrated in Python); Problem 2 only after Problem 1, and only if the Python-layer control proves insufficient for a real adopter, since it is the larger and riskier change.
+
+**Revisit when:** a Rust toolchain with `cargo test` and Kani is available to whoever implements this.

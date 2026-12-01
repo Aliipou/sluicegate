@@ -13,8 +13,20 @@ Faithful to the book's exact formulation (p.799):
             OwnershipClarityIncreases(a)
             MachineSovereigntyDoesNotIncrease(a)
 
-MachineSovereigntyDoesNotIncrease is a HARD VETO — any action that increases
-machine sovereignty is categorically rejected regardless of other scores.
+Placement: this is a ranking/annotation function, NOT a gate. No gate in this
+repository consumes ``CompassResult.permitted``; the Rust compass
+(`authgate-kernel/src/compass`) likewise "annotates, never denies". The book
+lists ``moves_toward_final_order`` inside ``permissible`` (EN tr. p.1141); this
+project deliberately does not, because it is a normative criterion of
+desirability rather than a closed, checkable rule of permissibility (see
+THREAT_MODEL.md section 7.4, deviation D1).
+
+The machine-sovereignty term is scored -inf and reported with
+``permitted=False`` so that rankings never prefer such an action. The
+*enforced* counterpart is the verifier flag ``increases_machine_sovereignty``
+(kernel/verifier.py), which blocks unconditionally when it is set. That flag is
+caller-declared (THREAT_MODEL.md P3), so neither it nor this score is evidence
+against an agent that misreports its own action.
 [Book p.800: ماشين حق ندارد از ابزاربودن خارج شود و خود را به حاکم تبدیل کند]
 """
 from __future__ import annotations

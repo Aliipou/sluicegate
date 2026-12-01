@@ -55,6 +55,20 @@ Run: `cargo kani --harness <name>` from `freedom-kernel/`
 | prop_epoch_check                     | epoch gate is total (no third case)               | ✓ proved   |
 | proof_forged_revocation_ignored      | invalid-sig revocation never flips Permit→Deny    | ✓ proved   |
 
+> **Audit note (2026-12-01): the Status column is historical, not re-verified at this commit.**
+> `authgate-kernel/src/kani_proofs.rs` did not compile under `cfg(kani)` at this commit
+> (49 errors: `trust_domain` / `delegation_depth` / `trust_domains` added to the wire types,
+> `EntityKind` replacing a string, and `kani::assert` removed from current Kani), and no
+> workflow ran Kani, so nothing was checking these claims. The harnesses compile again
+> (verification code only, no production logic changed). A first CI run showed
+> `prop_plan_permitted_means_no_forbidden_flags` **failing on its unwind bound**
+> (`unwinding assertion loop 0`, a too-small `#[kani::unwind(4)]`, not a violated property),
+> and `prop_blocked_implies_violations_non_empty` still running after 15 minutes. No harness has
+> been re-proved at this commit. Run them one at a time with the manual `Kani model checking`
+> workflow (`harness` input) and update this table from the result, not from memory. Until then
+> treat "✓ proved" as "was proved at some earlier commit". The run command above (`freedom-kernel/`) is
+> also stale: the crate lives in `authgate-kernel/`.
+
 ## Lean 4 Theorems
 
 Located in `formal/lean4/` (see `Proofs.lean`):

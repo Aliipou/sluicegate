@@ -34,6 +34,7 @@ curl -s -X POST localhost:8000/verify -H 'content-type: application/json' \
 | Var | Role |
 |---|---|
 | `AUTHGATE_ADMIN_TOKEN` | Required. Bearer for `X-AuthGate-Admin` on `/machine`, `/claim`, `/delegate`, `/conflict/resolve` |
+| `AUTHGATE_REVOKE_TOKEN` | Optional. Revoke-only deputy token for `X-AuthGate-Revoke` on `POST /revoke`; refused by every granting endpoint; must differ from the admin token (if equal, the deputy path is disabled) |
 | `AUTHGATE_AUDIT_PATH` | Hash-chained JSONL audit path |
 | `AUTHGATE_BACKEND` | `python` (default in image) or Rust when installed |
 | `PORT` / `HOST` | Bind address for `authgate-server` |

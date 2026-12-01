@@ -80,6 +80,39 @@ def require_admin(
         raise HTTPException(status_code=401, detail="invalid or missing admin token")
 
 
+def _revoke_token() -> str:
+    return os.environ.get("AUTHGATE_REVOKE_TOKEN", "").strip()
+
+
+def require_revoker(
+    x_authgate_admin: Annotated[str | None, Header(alias="X-AuthGate-Admin")] = None,
+    x_authgate_revoke: Annotated[str | None, Header(alias="X-AuthGate-Revoke")] = None,
+) -> None:
+    """Admit the admin token OR the separate revoke-only token (a deputy).
+
+    Revocation only removes authority, so a holder of the revoke token can stop
+    an agent when the owner is absent, but can never grant: this token is never
+    accepted by ``require_admin``. It must differ from the admin token; if it
+    does not, the deputy path is disabled (fail closed) and only admin works.
+    """
+    admin = _admin_token()
+    deputy = _revoke_token()
+    if not admin and not deputy:
+        raise HTTPException(
+            status_code=503,
+            detail="neither AUTHGATE_ADMIN_TOKEN nor AUTHGATE_REVOKE_TOKEN configured",
+        )
+    # Evaluate both comparisons so timing does not reveal which token matched.
+    admin_ok = bool(admin) and secrets.compare_digest((x_authgate_admin or "").strip(), admin)
+    deputy_ok = (
+        bool(deputy)
+        and deputy != admin
+        and secrets.compare_digest((x_authgate_revoke or "").strip(), deputy)
+    )
+    if not (admin_ok or deputy_ok):
+        raise HTTPException(status_code=401, detail="invalid or missing admin/revoke token")
+
+
 # ------------ request/response models ----------------------------------
 
 class EntityModel(BaseModel):
@@ -344,6 +377,32 @@ def verify_action(
         manipulation_score=result.manipulation_score,
         summary=result.summary(),
     )
+
+
+class RevokeRequest(BaseModel):
+    holder_name: str = Field(..., min_length=1)
+    resource_name: str | None = None
+    cascading: bool = False
+
+
+@app.post("/revoke", summary="Revoke a holder's claims (admin token or revoke-only deputy token)")
+def revoke_claims(
+    req: RevokeRequest,
+    _: Annotated[None, Depends(require_revoker)],
+) -> dict:
+    """Remove authority. Applies to live snapshots too (THREAT_MODEL OWN-8)."""
+    if req.resource_name and req.cascading:
+        raise HTTPException(
+            status_code=422, detail="cascading revocation cannot be limited to one resource"
+        )
+    if req.cascading:
+        n = _registry.revoke_cascading(req.holder_name)
+    elif req.resource_name:
+        n = _registry.revoke_on_resource(req.holder_name, req.resource_name)
+    else:
+        n = _registry.revoke_all(req.holder_name)
+    _metrics["revocations"] += 1
+    return {"ok": True, "revoked": n, "holder": req.holder_name}
 
 
 @app.get("/conflicts", summary="List open conflicts requiring human arbitration")
