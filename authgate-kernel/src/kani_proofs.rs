@@ -48,7 +48,6 @@ mod proofs {
     }
 
     fn minimal_registry_with_owner() -> OwnershipRegistryWire {
-            trust_domains: vec![],
         OwnershipRegistryWire {
             trust_domains: vec![],
             claims: vec![],
