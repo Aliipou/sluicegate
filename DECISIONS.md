@@ -354,3 +354,16 @@ from the Python source.
 **Trade-offs accepted:** Previously accepted plans that used unknown labels are now rejected. Claim expiry is not checked in `verify_spawn` (no clock there). Deleting the field was the alternative.
 
 **Revisit when:** Labels become a closed enum on the wire, or spawn gets a clock for expiry.
+
+## Signed single-use decisions, derived actions, scope-aware claims (2026-12-01)
+
+**Decision:** Four changes in the Python layer, none in the Rust TCB.
+(1) `PolicyDecision` carries `nonce`, `expires_at` and an HMAC-SHA256 `signature` (`DecisionAuthority`); `LegitimacyGuard` installed through `CallGate(guard=...)` requires a valid signature, an unexpired decision, a digest, and a never-seen nonce, and the gate refuses any call without an admitted decision. (2) Tools registered `ownership_affecting=True` additionally need an approval signed by a separate owner key, bound to the same call. (3) `CallGate(derive_for=ENTITY)` builds the verified `Action` from the owner-declared `ToolBinding`; the caller's resources, rights and actor are ignored, and an unbound tool is refused. ABI scope comes from the verified resources, not `action_id`. (4) `OwnershipRegistry.best_claim` checks the claim's scope against the requested resource's scope. `MCPGate.wrap_handler` fails closed without a mapper.
+
+**Why:** `tests/test_attack_ownership.py` and `tests/test_attack_action_derivation.py` showed each of these was an attack that succeeded: forged or replayed ALLOW, direct gate calls, a write grant used to transfer ownership, a declared read used to run a delete tool, `action_id="/"` as ABI scope, and a claim on `scratch:/tmp/bot/` covering `scratch:/etc/shadow`.
+
+**Trade-offs accepted:** Guarded and derived modes are opt-in because flipping the defaults breaks every existing caller; the default gate keeps its old behaviour and the docs say so. HMAC is symmetric, so the verifier can also sign; an asymmetric scheme (Ed25519, as the Rust wire already assumes) is the alternative and would let the gate hold only a public key. The nonce store is in memory. One existing test pinned the fail-open `wrap_handler` default on purpose and was changed.
+
+**Not done, and the stop condition:** the Rust TCB is untouched. Two Rust changes are needed and each needs a design here first: (a) an ownership-affecting operation class in `capability.rs` / wire / `engine.rs` (OWN-2), and (b) `engine.rs::can_act` ignores `ResourceWire.scope` when matching claims (the bug fixed in Python `best_claim`). Before either lands, write the design, state which Kani harnesses, Lean theorems and TLA+ models it touches, and prove they still hold. If that evidence cannot be kept, stop and report instead of changing the TCB.
+
+**Revisit when:** the Rust operation class and scope-aware `can_act` are designed, or the defaults are flipped in a major version.

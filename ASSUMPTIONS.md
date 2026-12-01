@@ -52,6 +52,10 @@ Status-table row (do not upgrade without evidence):
 | Canonical interned verdicts defeat lying `str` subclasses | **TESTED** | `test_redteam_round2.py` |
 | Evaluator timeout / BaseException→DENY | **OPEN** (deliberate `test_break*`) | documented gaps |
 | Profile is a multi-party standard | **NOT CLAIMED** | one implementation measured |
+| A-KEY: signing keys (evaluator, owner) are unreadable by the agent and the two keys differ | **ASSUMPTION** | `LegitimacyGuard` rejects equal or mis-scoped keys; secrecy is outside the system |
+| A-DC: a PolicyDecision reaches the gate only through a path the agent cannot rewrite without invalidating the signature | **PARTLY ENFORCED** | signature, expiry, digest and single-use nonce on a guarded gate (`test_attack_ownership.py`); default gate unsigned |
+| A-BIND: the owner's `ToolBinding` for each tool names every resource and right the tool really exercises | **ASSUMPTION** | `test_attack_action_derivation.py` proves the gate uses the binding; nothing proves the binding is complete |
+| A-CLASS: the deployer marks every ownership-affecting tool `ownership_affecting=True` | **ASSUMPTION** | unmarked tools get only their ordinary grant |
 
 ---
 

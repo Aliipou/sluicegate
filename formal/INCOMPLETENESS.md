@@ -77,6 +77,15 @@ declared ownership graph.
 **Mitigation:** compass extension (`extensions/compass.py`) scores plan alignment
 with declared terminal goals. This is heuristic, not formal.
 
+### 5. Ownership, consent and the tool-to-authority mapping (Python layer; no proof)
+
+None of this is covered by the Rust proofs.
+
+- **Consent is only structurally checkable.** A signature proves the owner key signed this exact call, not that the owner understood it. An agent that models the owner better than the owner does can obtain a real signature under a misleading summary. The kernel can show the raw call on a channel the agent cannot write to and impose a delay for irreversible acts; it cannot prove informed, voluntary or competent consent (OWN-6).
+- **Which tools affect ownership is declared, not decided.** `ownership_affecting=True` and `ToolBinding` are owner assertions. The gate enforces them exactly and cannot detect that they are wrong or incomplete (A-CLASS, A-BIND).
+- **Value extraction without title transfer** (fees, related-party contracts, debt) is a predicate over tool calls and history in the evaluator. Related-party detection depends on external registries.
+- **The Rust TCB has neither an ownership operation class nor scope-aware claim matching** (see DECISIONS.md, 2026-12-01).
+
 ---
 
 ## What IS Formally Guaranteed
