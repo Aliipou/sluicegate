@@ -377,3 +377,13 @@ from the Python source.
 **Trade-offs accepted:** `cargo test` could not be run on this host (missing `dlltool`); verification is `cargo check`, a release `maturin build`, and `tests/test_revocation_audit.py` against the built wheel. Run the crate's tests and Kani where the toolchain exists before relying on this.
 
 **Revisit when:** `cargo test` / clippy have been run on a working toolchain, or the registry moves into the TCB.
+
+## Revoke-only deputy token and persisted spent nonces (2026-12-01)
+
+**Decision:** (1) New `POST /revoke` in `api/app.py`. It accepts `X-AuthGate-Admin` (the admin token) or `X-AuthGate-Revoke` (`AUTHGATE_REVOKE_TOKEN`). The revoke-only token is rejected by every other endpoint and is ignored if it equals the admin token. (2) `LegitimacyGuard(spent_path=...)` appends each spent nonce to a file, fsynced, and reloads unexpired entries at start-up; a write failure denies the call.
+
+**Why:** the API had no revoke endpoint at all, so the owner's off switch (OWN-8, OWN-12) existed only for in-process callers. Revocation only removes authority, the same argument that justifies replaying it on frozen snapshots, so a deputy credential that can revoke but never grant adds no new way to gain authority. Persisting nonces closes replay across a gate restart (7.5 item 6).
+
+**Trade-offs accepted:** the deputy token is one shared bearer secret: no per-deputy identity, rotation or audit entry. The spent-nonce file is local and single-writer; replicas would need a shared store. Neither change touches the Rust TCB.
+
+**Revisit when:** per-deputy credentials or a shared nonce store are needed, or the API moves to signed requests.

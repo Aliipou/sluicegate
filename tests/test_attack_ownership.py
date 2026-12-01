@@ -476,3 +476,45 @@ def test_rotating_the_evaluator_key_invalidates_every_outstanding_decision():
     gate2.register("pay", lambda to, amount, memo="": seen.append(to) or "ok")
     assert not enforce_legitimacy(old, gate2, _pay_action(), "pay", args).permitted
     assert seen == []
+
+
+# ── Replay across a gate restart (7.5 item 6) ─────────────────────────────────
+
+def _gate_with_store(reg, path):
+    guard = LegitimacyGuard(EVALUATOR, owner_authority=OWNER, spent_path=str(path))
+    gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()), guard=guard)
+    seen: list[str] = []
+    gate.register("pay", lambda to, amount, memo="": seen.append(to) or "ok")
+    return gate, seen
+
+
+def test_attack_replay_after_gate_restart_is_refused(tmp_path):
+    reg, _g, _s = _bank_gate(guarded=True)
+    store = tmp_path / "spent.tsv"
+    args = {"to": "supplier-ltd", "amount": 10}
+    decision = _signed("pay-1", "pay", args)
+    gate1, seen1 = _gate_with_store(reg, store)
+    assert enforce_legitimacy(decision, gate1, _pay_action(), "pay", args).permitted
+    gate2, seen2 = _gate_with_store(reg, store)  # "restart": fresh guard, same store
+    assert not enforce_legitimacy(decision, gate2, _pay_action(), "pay", args).permitted
+    assert len(seen1) == 1 and seen2 == []
+
+
+def test_spent_store_drops_expired_entries_and_survives_garbage(tmp_path):
+    reg, _g, _s = _bank_gate(guarded=True)
+    store = tmp_path / "spent.tsv"
+    store.write_text("garbage line\nlegitimacy\tn1\tnot-a-number\nlegitimacy\told\t1.0\n",
+                     encoding="utf-8")
+    gate, seen = _gate_with_store(reg, store)
+    args = {"to": "supplier-ltd", "amount": 10}
+    assert enforce_legitimacy(_signed("pay-1", "pay", args), gate, _pay_action(),
+                              "pay", args).permitted
+    assert len(seen) == 1
+
+
+def test_attack_unwritable_spent_store_fails_closed(tmp_path):
+    reg, _g, _s = _bank_gate(guarded=True)
+    gate, seen = _gate_with_store(reg, tmp_path / "no-such-dir" / "spent.tsv")
+    args = {"to": "supplier-ltd", "amount": 10}
+    res = enforce_legitimacy(_signed("pay-1", "pay", args), gate, _pay_action(), "pay", args)
+    assert not res.permitted and seen == []

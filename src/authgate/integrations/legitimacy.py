@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -389,6 +390,7 @@ class LegitimacyGuard:
         authority: DecisionAuthority,
         *,
         owner_authority: DecisionAuthority | None = None,
+        spent_path: str | None = None,
     ) -> None:
         if authority.scope != "legitimacy":
             raise ValueError("authority must have scope 'legitimacy'")
@@ -401,6 +403,29 @@ class LegitimacyGuard:
         self._owner = owner_authority
         self._seen: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
+        # spent_path: append-only file of spent nonces so a gate restart cannot
+        # replay a still-unexpired decision. Unreadable file at start-up raises
+        # (fail closed); a write failure at admit time denies the call.
+        self._spent_path = spent_path
+        if spent_path is not None:
+            self._load_spent(spent_path)
+
+    def _load_spent(self, path: str) -> None:
+        now = self._authority.now()
+        try:
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) != 3:
+                        continue
+                    try:
+                        exp = float(parts[2])
+                    except ValueError:
+                        continue
+                    if exp > now:
+                        self._seen[(parts[0], parts[1])] = exp
+        except FileNotFoundError:
+            return
 
     def _check_one(
         self,
@@ -460,6 +485,17 @@ class LegitimacyGuard:
                 del self._seen[k]
             if any(u in self._seen for u in used):
                 return _deny(tool_name, "decision already used (replay refused)"), None
+            if self._spent_path is not None:
+                try:
+                    with open(self._spent_path, "a", encoding="utf-8") as fh:
+                        for u, exp in zip(used, expiries, strict=True):
+                            fh.write(f"{u[0]}\t{u[1]}\t{exp}\n")
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                except OSError as exc:
+                    return _deny(
+                        tool_name, f"cannot record spent nonce, refusing: {exc}"
+                    ), None
             for u, exp in zip(used, expiries, strict=True):
                 self._seen[u] = exp
         return None, args
