@@ -453,3 +453,26 @@ def test_attack_freeze_racing_revocation_never_keeps_revoked_claim():
         t.join(timeout=5)
         verifiers = [FreedomVerifier(s, audit_log=AuditLog()) for s in snaps]
         assert not any(v.verify(_pay_action()).permitted for v in verifiers)
+
+
+# ── Revocation availability (OWN-12): the evaluator is an off switch ──────────
+
+def test_stopping_the_evaluator_halts_guarded_execution_within_the_ttl():
+    _reg, gate, seen = _bank_gate(guarded=True)
+    args = {"to": "supplier-ltd", "amount": 10}
+    held = _signed("pay-1", "pay", args, ttl=30)  # issued before the evaluator stopped
+    CLOCK.t += 31                                   # evaluator is down; TTL passes
+    assert not enforce_legitimacy(held, gate, _pay_action(), "pay", args).permitted
+    assert seen == []
+
+
+def test_rotating_the_evaluator_key_invalidates_every_outstanding_decision():
+    reg, _gate, seen = _bank_gate(guarded=True)
+    args = {"to": "supplier-ltd", "amount": 10}
+    old = _signed("pay-1", "pay", args)
+    rotated = LegitimacyGuard(
+        DecisionAuthority(b"rotated-key-0123456789", clock=CLOCK), owner_authority=OWNER)
+    gate2 = CallGate(FreedomVerifier(reg, audit_log=AuditLog()), guard=rotated)
+    gate2.register("pay", lambda to, amount, memo="": seen.append(to) or "ok")
+    assert not enforce_legitimacy(old, gate2, _pay_action(), "pay", args).permitted
+    assert seen == []

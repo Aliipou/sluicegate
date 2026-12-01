@@ -367,3 +367,13 @@ from the Python source.
 **Not done, and the stop condition:** the Rust TCB is untouched. Two Rust changes are needed and each needs a design here first: (a) an ownership-affecting operation class in `capability.rs` / wire / `engine.rs` (OWN-2), and (b) `engine.rs::can_act` ignores `ResourceWire.scope` when matching claims (the bug fixed in Python `best_claim`). Before either lands, write the design, state which Kani harnesses, Lean theorems and TLA+ models it touches, and prove they still hold. If that evidence cannot be kept, stop and report instead of changing the TCB.
 
 **Revisit when:** the Rust operation class and scope-aware `can_act` are designed, or the defaults are flipped in a major version.
+
+## Revocation reaches Rust registry snapshots (2026-12-01)
+
+**Decision:** `OwnershipRegistry.inner` in `authgate-kernel/src/registry.rs` is now `Arc<Mutex<RegistryInner>>`. `freeze()` registers the snapshot (weakly) with its root; `revoke_all`, `revoke_on_resource` and `revoke_cascading` on the root replay on every live snapshot. A snapshot of a snapshot registers with the root. Lock order is root, then snapshot, in both `freeze` and revocation.
+
+**Why:** the Python kernel's v2.1 fix left the Rust registry with the same flaw (a verifier built on `freeze()` kept permitting after revocation). `registry.rs` is the PyO3 container, not a TCB file (`TCB.md`), so no TCB design entry was needed; `engine.rs`, `wire.rs`, `capability.rs`, `crypto.rs` and `verifier.rs` are unchanged.
+
+**Trade-offs accepted:** `cargo test` could not be run on this host (missing `dlltool`); verification is `cargo check`, a release `maturin build`, and `tests/test_revocation_audit.py` against the built wheel. Run the crate's tests and Kani where the toolchain exists before relying on this.
+
+**Revisit when:** `cargo test` / clippy have been run on a working toolchain, or the registry moves into the TCB.
