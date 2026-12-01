@@ -97,7 +97,7 @@ def test_action_without_action_id_fails_closed():
     no_id = SimpleNamespace(actor=None)
     result = enforce_legitimacy(_allow(), gate, no_id, "read_sales", {"path": "/x"})
     assert result.permitted is False
-    assert "no action_id" in (result.denied_reason or "")
+    assert "action_id must be an exact str" in (result.denied_reason or "")
     assert ran == []
 
 

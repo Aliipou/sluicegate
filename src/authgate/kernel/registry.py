@@ -53,6 +53,12 @@ class OwnershipRegistry:
     _snapshots: list[weakref.ref[OwnershipRegistry]] = field(
         default_factory=list, init=False, repr=False, compare=False
     )
+    # For a snapshot: the live (unfrozen) registry it descends from. Snapshots of
+    # snapshots register with this root, so an intermediate snapshot being
+    # garbage-collected cannot cut a descendant off from revocations.
+    _root: OwnershipRegistry | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         # Rebuild index from any pre-populated _claims (e.g. snapshot copy)
@@ -79,7 +85,12 @@ class OwnershipRegistry:
         (THREAT_MODEL.md OWN-8). Grants, delegations and registrations made after
         freezing are still NOT applied to snapshots.
         """
-        with self._lock:
+        # Lock order: root, then self. _propagate_revocation holds the root lock
+        # while it applies a revocation, so a snapshot is either created before
+        # the revocation (and registered in time to receive it) or after it (and
+        # copies already-revoked state).
+        root = self._root if self._frozen and self._root is not None else self
+        with root._lock, self._lock:
             # Deep-copy claims so advance_epoch on the original cannot affect the snapshot.
             # copy.copy() creates independent RightsClaim objects; epoch mutations
             # on the original registry do not propagate to the frozen snapshot.
@@ -90,19 +101,22 @@ class OwnershipRegistry:
             )
             snapshot._identity_tokens = dict(self._identity_tokens)  # C-1: preserve token registry
             snapshot._frozen = True
-            self._snapshots = [r for r in self._snapshots if r() is not None]
-            self._snapshots.append(weakref.ref(snapshot))
-            return snapshot
+            snapshot._root = root
+            root._snapshots = [r for r in root._snapshots if r() is not None]
+            root._snapshots.append(weakref.ref(snapshot))
+        return snapshot
 
     def _propagate_revocation(self, apply: Callable[[OwnershipRegistry], int]) -> None:
-        """Apply a revocation to every live snapshot (and theirs, recursively)."""
+        """Apply a revocation to every live snapshot registered with this root.
+
+        Holds this (root) registry's lock throughout; see freeze() for the order.
+        """
         with self._lock:
             live = [r() for r in self._snapshots]
             self._snapshots = [r for r in self._snapshots if r() is not None]
-        for snap in live:
-            if snap is not None:
-                apply(snap)
-                snap._propagate_revocation(apply)
+            for snap in live:
+                if snap is not None:
+                    apply(snap)
 
     def _check_mutable(self) -> None:
         if self._frozen:
@@ -388,8 +402,9 @@ class OwnershipRegistry:
         Also applied to live frozen snapshots (see freeze()).
         """
         self._check_mutable()
-        n = self._revoke_all_impl(holder_name)
-        self._propagate_revocation(lambda r: r._revoke_all_impl(holder_name))
+        with self._lock:
+            n = self._revoke_all_impl(holder_name)
+            self._propagate_revocation(lambda r: r._revoke_all_impl(holder_name))
         return n
 
     def _revoke_all_impl(self, holder_name: str) -> int:
@@ -406,10 +421,11 @@ class OwnershipRegistry:
         Also applied to live frozen snapshots (see freeze()).
         """
         self._check_mutable()
-        n = self._revoke_on_resource_impl(holder_name, resource_name)
-        self._propagate_revocation(
-            lambda r: r._revoke_on_resource_impl(holder_name, resource_name)
-        )
+        with self._lock:
+            n = self._revoke_on_resource_impl(holder_name, resource_name)
+            self._propagate_revocation(
+                lambda r: r._revoke_on_resource_impl(holder_name, resource_name)
+            )
         return n
 
     def _revoke_on_resource_impl(self, holder_name: str, resource_name: str) -> int:
@@ -436,8 +452,9 @@ class OwnershipRegistry:
         Also applied to live frozen snapshots (see freeze()).
         """
         self._check_mutable()
-        n = self._revoke_cascading_impl(holder_name)
-        self._propagate_revocation(lambda r: r._revoke_cascading_impl(holder_name))
+        with self._lock:
+            n = self._revoke_cascading_impl(holder_name)
+            self._propagate_revocation(lambda r: r._revoke_cascading_impl(holder_name))
         return n
 
     def _revoke_cascading_impl(self, holder_name: str) -> int:
