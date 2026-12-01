@@ -251,7 +251,7 @@ def enforce_legitimacy(
     arguments: dict[str, Any] | None = None,
     *,
     require_digest: bool = False,
-    owner_approval: PolicyDecision | dict[str, Any] | None = None,
+    owner_approval: PolicyDecision | dict[str, Any] | list[Any] | tuple[Any, ...] | None = None,
 ) -> GateResult:
     """Lattice meet: run CallGate only on explicit ALLOW bound to this action.
 
@@ -279,7 +279,13 @@ def enforce_legitimacy(
     """
     try:
         parsed = _parse(decision)
-        approval = _parse(owner_approval) if owner_approval is not None else None
+        approval: Any
+        if owner_approval is None:
+            approval = None
+        elif isinstance(owner_approval, (list, tuple)):
+            approval = [_parse(a) for a in owner_approval]  # joint owners: M-of-N
+        else:
+            approval = _parse(owner_approval)
     except PolicyContractError as exc:
         return _deny(tool_name, f"legitimacy contract error: {exc}")
 
@@ -390,17 +396,31 @@ class LegitimacyGuard:
         authority: DecisionAuthority,
         *,
         owner_authority: DecisionAuthority | None = None,
+        owner_authorities: Any = None,
+        owner_threshold: int = 1,
         spent_path: str | None = None,
     ) -> None:
+        """``owner_authority`` is shorthand for a single owner (1-of-1).
+
+        ``owner_authorities`` is a sequence of DecisionAuthority (joint owners), or a
+        zero-argument callable returning one (e.g. ``lambda: [rotation.owner_authority]``
+        so an ``OwnerKeyRotation`` change takes effect). ``owner_threshold`` is how many
+        *distinct* owners must approve an ownership-affecting call (M of N).
+        """
         if authority.scope != "legitimacy":
             raise ValueError("authority must have scope 'legitimacy'")
+        if owner_authority is not None and owner_authorities is not None:
+            raise ValueError("pass owner_authority or owner_authorities, not both")
         if owner_authority is not None:
-            if owner_authority.scope != "ownership":
-                raise ValueError("owner_authority must have scope 'ownership'")
-            if owner_authority._key == authority._key:
-                raise ValueError("owner_authority must use a different key")
+            owner_authorities = [owner_authority]
+        if not (isinstance(owner_threshold, int) and owner_threshold >= 1):
+            raise ValueError("owner_threshold must be an integer >= 1")
+        if owner_authorities is not None and not callable(owner_authorities):
+            owner_authorities = list(owner_authorities)
+            self._check_owner_set(authority, owner_authorities, owner_threshold)
         self._authority = authority
-        self._owner = owner_authority
+        self._owner_src = owner_authorities
+        self._threshold = owner_threshold
         self._seen: dict[tuple[str, str], float] = {}
         self._lock = threading.Lock()
         # spent_path: append-only file of spent nonces so a gate restart cannot
@@ -426,6 +446,31 @@ class LegitimacyGuard:
                         self._seen[(parts[0], parts[1])] = exp
         except FileNotFoundError:
             return
+
+    @staticmethod
+    def _check_owner_set(
+        authority: DecisionAuthority, owners: list[DecisionAuthority], threshold: int
+    ) -> None:
+        if threshold > len(owners):
+            raise ValueError("owner_threshold exceeds the number of owner authorities")
+        keys = set()
+        for o in owners:
+            if o.scope != "ownership":
+                raise ValueError("every owner authority must have scope 'ownership'")
+            if o._key == authority._key:
+                raise ValueError("an owner authority must use a different key from the evaluator")
+            if o._key in keys:
+                raise ValueError("owner authorities must use distinct keys")
+            keys.add(o._key)
+
+    def _owners(self) -> list[DecisionAuthority]:
+        src = self._owner_src
+        if src is None:
+            return []
+        owners = list(src()) if callable(src) else list(src)
+        if callable(src):
+            self._check_owner_set(self._authority, owners, min(self._threshold, len(owners)))
+        return owners
 
     def _check_one(
         self,
@@ -466,19 +511,41 @@ class LegitimacyGuard:
         used = [("legitimacy", decision.nonce)]
         expiries = [decision.expires_at]
         if ownership_affecting:
-            if self._owner is None:
+            try:
+                owners = self._owners()
+            except ValueError as exc:
+                return _deny(tool_name, f"owner set invalid: {exc}"), None
+            if not owners:
                 return _deny(
                     tool_name,
                     "ownership-affecting tool but the guard has no owner_authority",
                 ), None
-            denial, _ = self._check_one(
-                self._owner, owner_approval, action, tool_name, arguments,
-                "owner approval",
+            if len(owners) < self._threshold:
+                return _deny(tool_name, "fewer owner authorities than the threshold"), None
+            approvals = (
+                list(owner_approval)
+                if isinstance(owner_approval, (list, tuple))
+                else [owner_approval]
             )
-            if denial is not None:
-                return denial, None
-            used.append(("ownership", owner_approval.nonce))
-            expiries.append(owner_approval.expires_at)
+            matched: set[int] = set()
+            for appr in approvals:
+                for i, owner in enumerate(owners):
+                    if i in matched:
+                        continue
+                    one_denial, _ = self._check_one(
+                        owner, appr, action, tool_name, arguments, "owner approval"
+                    )
+                    if one_denial is None:
+                        matched.add(i)
+                        used.append(("ownership", appr.nonce))
+                        expiries.append(appr.expires_at)
+                        break
+            if len(matched) < self._threshold:
+                return _deny(
+                    tool_name,
+                    f"owner approval: {len(matched)} of {self._threshold} required "
+                    f"distinct owner approvals presented",
+                ), None
         now = self._authority.now()
         with self._lock:
             for k in [k for k, exp in self._seen.items() if exp <= now]:

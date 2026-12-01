@@ -387,3 +387,37 @@ from the Python source.
 **Trade-offs accepted:** the deputy token is one shared bearer secret: no per-deputy identity, rotation or audit entry. The spent-nonce file is local and single-writer; replicas would need a shared store. Neither change touches the Rust TCB.
 
 **Revisit when:** per-deputy credentials or a shared nonce store are needed, or the API moves to signed requests.
+
+## Joint owners, owner key rotation, ledger reconciliation (2026-12-01)
+
+**Decision:** Three Python-layer additions, none in the Rust TCB. (1) `LegitimacyGuard(owner_authorities=..., owner_threshold=M)`: an ownership-affecting call needs approvals from M distinct owner keys, each bound to the call; `owner_authority=` stays as 1-of-1. (2) `OwnerKeyRotation`: changing the owner key takes effect only after a delay and either the owner or the recovery key can cancel the other's proposal. (3) `integrations/reconcile.py`: compares external effects with admitted actions in the audit log.
+
+**Why:** these were the open questions in THREAT_MODEL 7.5 (joint ownership, key loss or compromise, A-CM). Each has a stated property and tests, including attacks (one owner counting twice, a thief with one key, an effect with no admission).
+
+**Trade-offs accepted:** keys are symmetric HMAC; rotation state is in memory; reconciliation detects but does not prevent, and only sees effects the external system records and tags (A-LEDGER).
+
+**Revisit when:** Ed25519 decisions replace HMAC, or rotation state needs persistence or an API.
+
+## DESIGN (not implemented): Rust ownership operation class and scope-aware `can_act` (2026-12-01)
+
+Status: **proposal only. No TCB file was changed.** Per TCB_DISCIPLINE.md a change to `engine.rs`, `capability.rs` or `wire.rs` needs this entry first, and it must keep the Kani, Lean and TLA+ evidence. If that evidence cannot be kept, stop and report instead of changing the TCB.
+
+**Problem 1: `engine.rs::can_act` ignores claim scope.** It matches claims on `(holder, resource.name, resource.rtype)` only (`engine.rs`, the `candidates` filter). A claim on `scratch` with scope `/tmp/bot/` therefore covers `scratch` at `/etc/shadow`. The Python kernel had the same bug and was fixed in `registry.best_claim` (a5c6a9e). The Rust crate has no `scope_contains` at all; the specification lives only in Python (`entities.scope_contains`) and in `formal/lean4/FreedomKernel/Scope.lean`.
+
+*Proposed change:* add a pure `scope_contains(parent: &str, child: &str) -> bool` (reject any `..` segment on either side, then equal-or-prefix-with-separator, empty parent matches all) and one more conjunct `&& scope_contains(&c.resource.scope, &resource.scope)` in the `candidates` filter. Net about 15 lines against the 500-line `engine.rs` ceiling (now 258).
+
+*Evidence that must still hold or be extended:* `prop_write_denied_without_claim`, `prop_read_denied_without_claim`, `prop_delegation_denied_without_delegate_claim`, `prop_permitted_deterministic`, `prop_permitted_implies_no_violations` (all in `kani_proofs.rs`): re-run, since the filter gets stricter and denial can only widen. New: a Kani harness that `scope_contains` is false for any traversal input and agrees with `Scope.lean` on bounded strings; a Lean theorem or a cross-check test tying the Rust function to the Lean spec; a conformance vector (claim on `/tmp/bot/`, request `/etc/shadow`, expect DENY). TLA+ (`AuthGateV3`) abstracts scope away, so it is unaffected but should say so.
+
+*Risk:* callers that relied on a scoped claim covering other scopes of the same resource name start being denied (the Python change had no such test casualty). Unscoped requests against a scoped claim are now denied.
+
+**Problem 2: no ownership-affecting operation class.** `Operation` is `{Read, Write, Delegate}` (`capability.rs`); `write` on a value-bearing resource already includes transfer, so OWN-1's non-amplification corollary only covers operations the model can name. The Python layer now handles this outside the TCB (signed owner approval, `ownership_affecting` tools, joint owners).
+
+*Proposed change:* add `Operation::Transfer` (sell, encumber, pledge, dispose, create-entity, create-key, per OWN-5) as a fourth variant, a `can_transfer` bit on `ClaimWire`, and a rule that `can_transfer` is never implied by `can_write`, not inherited through delegation unless the delegator holds it (the existing attenuation rule, extended by one bit).
+
+*Evidence that must still hold or be extended:* attenuation (`prop_attenuation_two_node`, `prop_chain.rs`, Lean `attenuation_transitive`, `MultiAgent.attenuated_trans`, `no_write_escalation`) all quantify over a fixed rights set and must be re-proved with the extra bit; the Lean `Chain.walk_rights` statements change shape; TLC `AuthGateV3` needs the fourth right in its state and a re-run of the attenuation property (MaxChainDepth=2). New property: *`write` never covers `transfer`* as a Kani harness and a Lean lemma.
+
+*Risk and cost:* this changes the wire format (`ClaimWire`, `ActionWire`) and every consumer, and the proofs above must be redone, not just re-run. It should land as its own PR with the proofs, behind a wire-version bump. Do not merge a partial version.
+
+**Recommended order:** Problem 1 first (small, mechanical, the bug is demonstrated in Python); Problem 2 only after Problem 1, and only if the Python-layer control proves insufficient for a real adopter, since it is the larger and riskier change.
+
+**Revisit when:** a Rust toolchain with `cargo test` and Kani is available to whoever implements this.

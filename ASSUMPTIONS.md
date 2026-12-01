@@ -56,6 +56,7 @@ Status-table row (do not upgrade without evidence):
 | A-DC: a PolicyDecision reaches the gate only through a path the agent cannot rewrite without invalidating the signature | **PARTLY ENFORCED** | signature, expiry, digest and single-use nonce on a guarded gate (`test_attack_ownership.py`); default gate unsigned |
 | A-BIND: the owner's `ToolBinding` for each tool names every resource and right the tool really exercises | **ASSUMPTION** | `test_attack_action_derivation.py` proves the gate uses the binding; nothing proves the binding is complete |
 | A-CLASS: the deployer marks every ownership-affecting tool `ownership_affecting=True` | **ASSUMPTION** | unmarked tools get only their ordinary grant |
+| A-LEDGER: the external record of effects (bank statement, provider audit log) cannot be written by the agent and carries the gate `action_id` | **ASSUMPTION** | `integrations/reconcile.py` detects an effect with no admission; it cannot see an effect the external system does not record or tag |
 
 ---
 

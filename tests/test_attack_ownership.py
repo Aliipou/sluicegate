@@ -518,3 +518,106 @@ def test_attack_unwritable_spent_store_fails_closed(tmp_path):
     args = {"to": "supplier-ltd", "amount": 10}
     res = enforce_legitimacy(_signed("pay-1", "pay", args), gate, _pay_action(), "pay", args)
     assert not res.permitted and seen == []
+
+
+# ── Joint ownership: M-of-N distinct owner approvals (7.5 item 3) ─────────────
+
+OWNER2 = DecisionAuthority(b"owner2-key-0123456789ab", scope="ownership", clock=CLOCK)
+OWNER3 = DecisionAuthority(b"owner3-key-0123456789ab", scope="ownership", clock=CLOCK)
+
+
+def _joint_gate(threshold: int, owners=(OWNER, OWNER2, OWNER3)):
+    reg, _g, seen = _bank_gate(guarded=True)
+    guard = LegitimacyGuard(EVALUATOR, owner_authorities=list(owners), owner_threshold=threshold)
+    gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()), guard=guard)
+    gate.register("transfer_account_ownership",
+                  lambda new_owner: seen.append(new_owner) or "ok", ownership_affecting=True)
+    return gate, seen
+
+
+def _xfer(gate, approvals, args=None):
+    args = args or {"new_owner": "alice-trust"}
+    tool = "transfer_account_ownership"
+    action = Action("xfer-j", actor=BOT, resources_write=[BANK])
+    return enforce_legitimacy(_signed("xfer-j", tool, args), gate, action, tool, args,
+                              owner_approval=approvals)
+
+
+def _appr(authority, args=None):
+    return _signed("xfer-j", "transfer_account_ownership",
+                   args or {"new_owner": "alice-trust"}, authority=authority)
+
+
+def test_two_of_three_owners_can_transfer_and_one_cannot():
+    gate, seen = _joint_gate(2)
+    assert not _xfer(gate, [_appr(OWNER)]).permitted
+    assert not _xfer(gate, _appr(OWNER)).permitted           # single, not a list
+    assert seen == []
+    assert _xfer(gate, [_appr(OWNER), _appr(OWNER3)]).permitted
+    assert seen == ["alice-trust"]
+
+
+def test_attack_one_owner_cannot_count_twice():
+    gate, seen = _joint_gate(2)
+    one = _appr(OWNER)
+    assert not _xfer(gate, [one, one]).permitted                       # same approval twice
+    assert not _xfer(gate, [one, _appr(OWNER)]).permitted             # two approvals, same key
+    assert seen == []
+
+
+def test_attack_outsider_and_wrong_scope_approvals_do_not_count():
+    gate, seen = _joint_gate(2)
+    outsider = DecisionAuthority(b"outsider-key-0123456789", scope="ownership", clock=CLOCK)
+    assert not _xfer(gate, [_appr(OWNER), _appr(outsider)]).permitted
+    assert not _xfer(gate, [_appr(OWNER), _signed("xfer-j", "transfer_account_ownership",
+                                                  {"new_owner": "alice-trust"})]).permitted
+    assert not _xfer(gate, [_appr(OWNER), None]).permitted
+    assert seen == []
+
+
+def test_attack_joint_approvals_bound_to_the_call_and_single_use():
+    gate, seen = _joint_gate(2)
+    other = {"new_owner": "bot-llc"}
+    assert not _xfer(gate, [_appr(OWNER), _appr(OWNER2, other)]).permitted  # one for another call
+    both = [_appr(OWNER), _appr(OWNER2)]
+    assert _xfer(gate, both).permitted
+    assert not _xfer(gate, both).permitted                                  # replay
+    assert seen == ["alice-trust"]
+
+
+def test_joint_owner_config_is_validated():
+    with pytest.raises(ValueError):
+        LegitimacyGuard(EVALUATOR, owner_authorities=[OWNER, OWNER2], owner_threshold=3)
+    with pytest.raises(ValueError):
+        LegitimacyGuard(EVALUATOR, owner_authorities=[OWNER, OWNER])  # duplicate key
+    with pytest.raises(ValueError):
+        LegitimacyGuard(EVALUATOR, owner_authority=OWNER, owner_authorities=[OWNER2])
+    with pytest.raises(ValueError):
+        LegitimacyGuard(EVALUATOR, owner_authorities=[OWNER], owner_threshold=0)
+
+
+def test_owner_set_can_follow_a_key_rotation():
+    from authgate.integrations.owner_key_rotation import (
+        OwnerKeyRotation,
+        sign_proposal,
+    )
+
+    recovery = DecisionAuthority(b"recovery-key-0123456789a", scope="ownership", clock=CLOCK)
+    rot = OwnerKeyRotation(OWNER, recovery, owner_delay=100, recovery_delay=1000, clock=CLOCK)
+    reg, _g, seen = _bank_gate(guarded=True)
+    guard = LegitimacyGuard(EVALUATOR, owner_authorities=lambda: [rot.owner_authority])
+    gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()), guard=guard)
+    gate.register("transfer_account_ownership",
+                  lambda new_owner: seen.append(new_owner) or "ok", ownership_affecting=True)
+    new_key = b"rotated-owner-key-012345"
+    rot.propose(new_key, sign_proposal(OWNER, "owner", new_key), by="owner")
+    CLOCK.t += 101
+    new_owner = DecisionAuthority(new_key, scope="ownership", clock=CLOCK)
+    args = {"new_owner": "alice-trust"}
+    tool = "transfer_account_ownership"
+    action = Action("xfer-r", actor=BOT, resources_write=[BANK])
+    old = enforce_legitimacy(_signed("xfer-r", tool, args), gate, action, tool, args,
+                             owner_approval=_signed("xfer-r", tool, args, authority=OWNER))
+    new = enforce_legitimacy(_signed("xfer-r", tool, args), gate, action, tool, args,
+                             owner_approval=_signed("xfer-r", tool, args, authority=new_owner))
+    assert not old.permitted and new.permitted
