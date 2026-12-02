@@ -41,6 +41,33 @@ fn claim_valid(c: &ClaimWire) -> bool {
     c.confidence > 0.0 && c.expires_at.is_none_or(|t| now_secs() <= t)
 }
 
+/// True iff `path` has a `..` segment (`/` and `\` both separate segments).
+/// Mirrors `authgate.kernel.entities._has_traversal`.
+fn has_traversal(path: &str) -> bool {
+    path.split(['/', '\\']).any(|seg| seg == "..")
+}
+
+/// True iff a claim granted for `parent_scope` covers a request for `child_path`.
+///
+/// Same rule as `authgate.kernel.entities.scope_contains` and `scopeContains` in
+/// formal/lean4/FreedomKernel/Scope.lean: a `..` segment on either side gives
+/// false; an empty parent is the root scope and covers everything; otherwise,
+/// with P = parent minus trailing `/`, the child must equal P or start with
+/// P + "/". No normalisation of untrusted paths is done.
+fn scope_contains(parent_scope: &str, child_path: &str) -> bool {
+    if has_traversal(parent_scope) || has_traversal(child_path) {
+        return false;
+    }
+    if parent_scope.is_empty() {
+        return true;
+    }
+    let p = parent_scope.trim_end_matches('/');
+    child_path == p
+        || child_path
+            .strip_prefix(p)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
 fn can_act(
     registry: &OwnershipRegistryWire,
     actor_name: &str,
@@ -57,6 +84,9 @@ fn can_act(
             c.holder.name == actor_name
                 && c.resource.name == resource.name
                 && c.resource.rtype == resource.rtype
+                // A claim covers only the scope it was granted for: a claim on
+                // ("scratch", "/tmp/bot/") must not cover ("scratch", "/etc/shadow").
+                && scope_contains(&c.resource.scope, &resource.scope)
                 && claim_valid(c)
                 && match op {
                     Operation::Read => c.can_read,
@@ -256,3 +286,7 @@ pub fn verify(registry: &OwnershipRegistryWire, action: &ActionWire) -> Verifica
         timestamp: None,
     }
 }
+
+#[cfg(test)]
+#[path = "engine_scope_tests.rs"]
+mod scope_tests;
