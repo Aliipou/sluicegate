@@ -19,7 +19,7 @@ This document is what makes the consistency claim auditable.
 Three things must hold simultaneously:
 
 1. **A small set of axioms is stated explicitly.** Not implicit. Not "the code is the spec." Stated, numbered, with motivation.
-2. **The implementation provably enforces each axiom within a stated scope.** Mechanical proof (Kani / Lean) for the kernel; tests for the Python reference layer; explicit gap for what is unproven.
+2. **The implementation provably enforces each axiom within a stated scope.** Mechanical proof (Lean, abstract models) for the kernel; Kani harnesses exist but are not run (see `formal/VERIFICATION_STATUS.md`); tests for the Python reference layer; explicit gap for what is unproven.
 3. **The boundary of the axiomatic claim is enumerated.** What is NOT covered is documented as carefully as what IS covered. (See `formal/INCOMPLETENESS.md`.)
 
 A system with (1) but not (2) is philosophy.
@@ -66,7 +66,7 @@ and must live in `extensions/` or `analysis/`.
 | Code (Rust)   | sovereignty flags are out-of-scope for Rust v2 TCB (Python only — see boundary) |
 | Lean theorem  | `forbidden_flags_always_block` (proved by simp, no axioms) |
 | Lean theorem  | `sovereignty_always_blocks` (proved by simp, no axioms) |
-| Kani harnesses| 10 (one per flag): `prop_increases_machine_sovereignty` ... `prop_coalition_reduces_freedom` |
+| Kani harnesses| 10 (one per flag) in `src/kani_proofs.rs`, targeting the v1 engine. Not run by CI; did not compile with Kani on 2026-11-21 |
 | Test count    | 113 in `test_army.py::TestSecurity05` + 25 in `test_adversarial_redteam.py` |
 | Boundary      | Flag detection is structural (boolean field check), NOT semantic interpretation of the action |
 
@@ -100,7 +100,7 @@ and must live in `extensions/` or `analysis/`.
 | Code (Python) | `src/authgate/kernel/verifier.py:152-165` ("[A4] UNOWNED_MACHINE") |
 | Code (Rust)   | implicit: a CapabilityProof with no chain to root_key fails `dag.rs` validation |
 | Lean predicate| `permitted` in `formal/FreedomKernel.lean:132` — explicit A4 line |
-| Kani harness  | `prop_ownerless_machine_blocked` (✓ proved) |
+| Kani harness  | `prop_ownerless_machine_blocked` (not run; see `formal/VERIFICATION_STATUS.md` §2) |
 | Test count    | included in 25 red team + 113 army tests |
 | Boundary      | This axiom changes when scenario 4 (no human root) materializes — see `DEATH_SCENARIOS.md` |
 
@@ -119,7 +119,7 @@ and must live in `extensions/` or `analysis/`.
 | Lean axiom    | none (the former placeholder `sig_euf_cma : True` was removed 2026-10-12; signatures are not modelled in Lean) |
 | Lean theorem  | `attenuation_transitive` (proves chain integrity given signature validity) |
 | Lean theorem  | `stale_epoch_implies_deny` (proves epoch gate is unconditional) |
-| Kani harness  | `prop_epoch_check` + `proof_forged_revocation_ignored` |
+| Kani harness  | `prop_epoch_check` + `proof_forged_revocation_ignored` (in `formal/kani/`, not part of any crate, never compiled) |
 | Closes attacks| AT-2.5 (forged sig), AT-2.6 (expired cap), AT-3.* (epoch attacks) |
 | Boundary      | Cryptographic strength assumed at runtime (Ed25519 EUF-CMA); not modelled in Lean |
 
@@ -137,8 +137,8 @@ Plus the strict variant: machine→human dominion is structurally impossible.
 | Code (Rust)   | `freedom-kernel/src/tcb/dag.rs:101` (`(rights & !parent.rights) != 0` → reject) |
 | Code (Python) | `src/authgate/kernel/registry.py:_delegation_chain_valid()` + `verify()` machine-dominion check |
 | Lean theorem  | `MultiAgent.attenuated_trans` / `no_write_escalation` and `Chain.walk_rights` (proved) |
-| Kani harness  | `prop_attenuation_two_node` (✓ proved) |
-| Kani harness  | `prop_machine_governs_human_blocked` (✓ proved) |
+| Kani harness  | `proof_attenuation_two_node` in `formal/kani/prop_chain.rs`: never compiled, and does not call `validate_chain` (vacuous w.r.t. `dag.rs`) |
+| Kani harness  | `prop_machine_governs_human_blocked` (not run; see `formal/VERIFICATION_STATUS.md` §2) |
 | Closes attacks| AT-2.4 (child > parent), AT-5.* (impersonation) |
 | Boundary      | Pairwise check; transitive consequence follows from `attenuation_transitive` |
 
@@ -153,9 +153,9 @@ Plus the strict variant: machine→human dominion is structurally impossible.
 |--------|-----------|
 | Code (Python) | `src/authgate/kernel/verifier.py:184-217` (resource access loop) |
 | Code (Rust)   | `freedom-kernel/src/tcb/engine.rs:51` (filter caps where `subject_id == actor`) → no match = `"capability not issued to this actor"` |
-| Kani harness  | `prop_read_denied_without_claim` (✓ proved) |
-| Kani harness  | `prop_write_denied_without_claim` (✓ proved) |
-| Kani harness  | `prop_delegation_denied_without_delegate_claim` (✓ proved) |
+| Kani harness  | `prop_read_denied_without_claim` (not run; see `formal/VERIFICATION_STATUS.md` §2) |
+| Kani harness  | `prop_write_denied_without_claim` (not run; see `formal/VERIFICATION_STATUS.md` §2) |
+| Kani harness  | `prop_delegation_denied_without_delegate_claim` (not run; see `formal/VERIFICATION_STATUS.md` §2) |
 | Closes attacks| AT-2.1 (empty caps), AT-2.2 (cross-actor), AT-2.8 (insufficient rights) |
 | Boundary      | Public resources (`is_public=true`) are the one exception, explicit in `registry.can_act()` |
 
@@ -167,10 +167,10 @@ These are not axioms but properties that follow from the construction:
 
 | Property | Statement | Proof |
 |----------|-----------|-------|
-| **Determinism** | Same inputs → same output | Kani harness `prop_permitted_deterministic` for the Rust TCB (the vacuous Lean `rfl` theorem was removed). Python: NOT pure (documented C-4 in `FINDINGS.md`). |
-| **Permitted ⇒ no violations** | If `permitted=true` then `violations = ()` | `permitted_implies_no_forbidden_flag` (Lean) + `prop_permitted_implies_no_violations` (Kani) |
-| **Denied ⇒ reason non-empty** | If `permitted=false` then `violations ≠ ()` | `prop_blocked_implies_violations_non_empty` (Kani) |
-| **High-water mark** | `SequenceContext.accumulated_rights` is monotone | `prop_seq_accumulated_monotone` (Kani) |
+| **Determinism** | Same inputs → same output | Not mechanically checked: the Kani harness `prop_permitted_deterministic` (v1 engine) is not run (the vacuous Lean `rfl` theorem was removed). Python: NOT pure (documented C-4 in `FINDINGS.md`). |
+| **Permitted ⇒ no violations** | If `permitted=true` then `violations = ()` | `permitted_implies_no_forbidden_flag` (Lean); Kani `prop_permitted_implies_no_violations` written, not run |
+| **Denied ⇒ reason non-empty** | If `permitted=false` then `violations ≠ ()` | Kani `prop_blocked_implies_violations_non_empty` written, not run |
+| **High-water mark** | `SequenceContext.accumulated_rights` is monotone | Unit tests only: `prop_seq_accumulated_monotone` is in the orphan `src/tcb/sequence.rs`, never compiled |
 | **Total epoch relation** | `cap.epoch < min_epoch` or `cap.epoch ≥ min_epoch` — no third case | `epoch_gate_total` (Lean) |
 
 ---
@@ -185,7 +185,7 @@ Per `formal/INCOMPLETENESS.md`, the following are NOT covered by the axioms:
 | Semantic intent verification | Kernel does not parse language | `formal/INCOMPLETENESS.md §2` |
 | Whether A1–A7 are the **correct** axioms | Meta-question, philosophical | `formal/INCOMPLETENESS.md §3` |
 | Goal-intent alignment | Depends on human's actual preferences | `formal/INCOMPLETENESS.md §4` |
-| Python implementation | NOT formally checked; only the Rust TCB has Kani+Lean coverage | `formal/INCOMPLETENESS.md "Formal scope: Rust TCB only"` |
+| Python implementation | NOT formally checked; the Rust TCB has Lean model coverage (Kani not run on `main`) | `formal/INCOMPLETENESS.md "Formal scope: Rust TCB only"` |
 | Side-channels (timing, cache, power) | Out of scope by design | `NON_GOALS.md`, `THREAT_MODEL.md` |
 | Compromised root key | "Malicious trust root" out of scope | `THREAT_MODEL.md`, `DEATH_SCENARIOS.md §4` |
 | Manipulation / coercion / ethics | Heuristic, lives outside TCB | `extensions/`, `analysis/` |
@@ -205,7 +205,7 @@ What is *not* proved: the runtime assumes Ed25519 EUF-CMA security and the Pytho
 
 ## Why this is the actual win
 
-The project has 1155 tests. The project has 24 Kani harnesses and 16 Lean theorems.
+The project has 1155 tests. The project has 24 Kani harnesses (none run by CI on `main`) and 16 Lean theorems.
 The project has 8 framework adapters. The project has 6 git branches.
 
 **None of those are the win.** Tests, harnesses, adapters, branches — every
@@ -234,7 +234,7 @@ a measurable, achievable goal. We are halfway there.
 |------|----------|
 | Axioms stated and numbered (A1–A7) | External review of the axiom choice |
 | Code enforcement traceable per axiom | Refinement proof Lean ↔ Rust ↔ Python |
-| Mechanical proofs (Kani + Lean) for kernel scope | TLC model checker not yet run |
+| Lean proofs of abstract kernel models; bounded TLC in CI | Kani on the TCB (not run on `main`; see `formal/VERIFICATION_STATUS.md`) |
 | INCOMPLETENESS.md enumerates the gaps | Workshop paper / arXiv preprint not written |
 | Python reference layer mirrors Rust intent | Python NOT formally verified (acknowledged) |
 | Ed25519 EUF-CMA assumed at runtime, not modelled in Lean | No external crypto audit |

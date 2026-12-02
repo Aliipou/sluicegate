@@ -82,7 +82,7 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | D3 | Known gaps enumerated | YES | FINDINGS.md, formal/INCOMPLETENESS.md |
 | D4 | Adversarial test suite (>100 attacks) | YES | 231 simulation scenarios + 25 red team |
 | D5 | Property-based testing | YES | Hypothesis tests + differential fuzzer |
-| D6 | Bounded model checking | YES | Kani: 19 v1 + 5 v2-sequence harnesses |
+| D6 | Bounded model checking | PARTIAL | TLC (bounded) runs in CI. Kani: 20 v1-engine harnesses and 5 sequence harnesses are written but not run; the sequence ones are in an orphan file. See `formal/VERIFICATION_STATUS.md` §2 |
 | D7 | Theorem proofs (Lean) | YES* | Axiom guard: FreedomKernel 152 and Authgate 19 theorem constants checked, 0 axioms, 0 `sorry`, 0 vacuous/restated/tautological; abstract-to-signed-token link not formalised — see `formal/INCOMPLETENESS.md` |
 | D8 | External adversarial review | NO | Self-tested only — biggest gap |
 | D9 | Bug bounty program | NO | Not yet announced |

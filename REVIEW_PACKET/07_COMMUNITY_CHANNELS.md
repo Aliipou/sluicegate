@@ -180,7 +180,7 @@ not an omission.
 
 ## 8. One framing rule
 
-For academic and standards audiences, lead with the **255-line verified TCB and the
+For academic and standards audiences, lead with the **small, tested TCB (Lean proofs of abstract models, not of the Rust code; see `formal/VERIFICATION_STATUS.md`) and the
 formal artifacts**, not with AI agents. The agent framing is what gets you filed under
-hype by systems and verification people; the small verified kernel is what gets you
+hype by systems and verification people; the small, honestly scoped kernel is what gets you
 read. Invert it only for the industry channels.

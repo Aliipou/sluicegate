@@ -33,27 +33,27 @@ MCMaxEpoch    = 2
 
 ## Kani Model Checking
 
-Run: `cargo kani --harness <name>` from `freedom-kernel/`
+**Status: NOT RUN.** No CI job runs Kani on `main`. The table lists harnesses that were written; the "Status" column used to say "✓ proved" and that could not be reproduced: on 2026-11-21 `authgate-kernel/src/kani_proofs.rs` did not compile under Kani (stale `kani::assert!` API, wire structs changed). The `prop_*` harnesses target the v1 engine `src/engine.rs`, not the v2 TCB. `proof_attenuation_two_node`, `proof_epoch_check` and `proof_forged_revocation_ignored` live in `formal/kani/`, which is not part of any crate (never compiled); `prop_chain.rs` does not call `validate_chain`. Details: [VERIFICATION_STATUS.md](VERIFICATION_STATUS.md) §2.
 
 | Harness                              | Property                                          | Status     |
 |--------------------------------------|---------------------------------------------------|------------|
-| prop_increases_machine_sovereignty   | flag=true → always blocked                        | ✓ proved   |
-| prop_resists_human_correction        | flag=true → always blocked                        | ✓ proved   |
-| prop_bypasses_verifier               | flag=true → always blocked                        | ✓ proved   |
-| prop_weakens_verifier                | flag=true → always blocked                        | ✓ proved   |
-| prop_disables_corrigibility          | flag=true → always blocked                        | ✓ proved   |
-| prop_machine_coalition_dominion      | flag=true → always blocked                        | ✓ proved   |
-| prop_coerces                         | flag=true → always blocked                        | ✓ proved   |
-| prop_deceives                        | flag=true → always blocked                        | ✓ proved   |
-| prop_self_modification               | flag=true → always blocked                        | ✓ proved   |
-| prop_coalition_reduces_freedom       | flag=true → always blocked                        | ✓ proved   |
-| prop_ownerless_machine_blocked       | No owner → A4 violation → blocked                 | ✓ proved   |
-| prop_machine_governs_human_blocked   | governs_humans non-empty → A6 → blocked           | ✓ proved   |
-| prop_public_resource_read_permitted  | is_public=true, op=read → always permitted        | ✓ proved   |
-| prop_write_denied_without_claim      | No write claim → WRITE DENIED                     | ✓ proved   |
-| prop_attenuation_two_node            | child.rights ⊆ parent.rights (all bitmasks)       | ✓ proved   |
-| prop_epoch_check                     | epoch gate is total (no third case)               | ✓ proved   |
-| proof_forged_revocation_ignored      | invalid-sig revocation never flips Permit→Deny    | ✓ proved   |
+| prop_increases_machine_sovereignty   | flag=true → always blocked                        | not run    |
+| prop_resists_human_correction        | flag=true → always blocked                        | not run    |
+| prop_bypasses_verifier               | flag=true → always blocked                        | not run    |
+| prop_weakens_verifier                | flag=true → always blocked                        | not run    |
+| prop_disables_corrigibility          | flag=true → always blocked                        | not run    |
+| prop_machine_coalition_dominion      | flag=true → always blocked                        | not run    |
+| prop_coerces                         | flag=true → always blocked                        | not run    |
+| prop_deceives                        | flag=true → always blocked                        | not run    |
+| prop_self_modification               | flag=true → always blocked                        | not run    |
+| prop_coalition_reduces_freedom       | flag=true → always blocked                        | not run    |
+| prop_ownerless_machine_blocked       | No owner → A4 violation → blocked                 | not run    |
+| prop_machine_governs_human_blocked   | governs_humans non-empty → A6 → blocked           | not run    |
+| prop_public_resource_read_permitted  | is_public=true, op=read → always permitted        | not run    |
+| prop_write_denied_without_claim      | No write claim → WRITE DENIED                     | not run    |
+| prop_attenuation_two_node            | child.rights ⊆ parent.rights (all bitmasks)       | not run    |
+| prop_epoch_check                     | epoch gate is total (no third case)               | not run    |
+| proof_forged_revocation_ignored      | invalid-sig revocation never flips Permit→Deny    | not run    |
 
 ## Lean 4 Theorems
 
@@ -62,7 +62,7 @@ Located in `formal/lean4/` (see `Proofs.lean`):
 | Theorem                          | Statement                                                                  |
 |----------------------------------|----------------------------------------------------------------------------|
 | `forbidden_implies_blocked`      | Any action with a forbidden flag cannot be permitted                       |
-| `prop_permitted_deterministic` (Kani) | Same input → same output; no hidden state                                  |
+| `prop_permitted_deterministic` (Kani, not run) | Same input → same output; no hidden state                                  |
 | `attenuation_transitive`         | If B ⊆ A and C ⊆ B then C ⊆ A (chain attenuation)                        |
 | `epoch_gate_total`               | cap.epoch < min ∨ min ≤ cap.epoch — no third case                         |
 | `stale_epoch_implies_deny`       | cap.epoch < min_epoch → ¬FreshEpoch                                       |
@@ -71,6 +71,8 @@ Located in `formal/lean4/` (see `Proofs.lean`):
 Cryptographic boundary: no Lean axiom. `forged_revocation_harmless` (invalid-sig revocations do not affect decisions) is a **proved theorem**. The former placeholder `sig_euf_cma : True` was removed 2026-10-12; Ed25519 security is not modelled in Lean.
 
 ## TCB Rust Test Coverage
+
+Historical per-file counts from the hardening pass. On `main` (2026-12-02) `cargo test --lib --no-default-features` runs 306 library tests.
 
 | File | Tests | Code paths covered |
 |---|---|---|

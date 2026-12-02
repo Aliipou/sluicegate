@@ -115,7 +115,7 @@ configuration but less structurally complete than EROS's pure object-capability
 model. Third, authgate-kernel is a Python/Rust polyglot. EROS is a kernel;
 it runs in ring 0 and is written entirely in C. Freedom-kernel is designed for
 adoption in the LLM application stack, where Python is the lingua franca and
-Rust provides the verified TCB core.
+Rust provides the TCB core (tested, with Lean proofs of abstract models; not a verified implementation).
 
 What authgate-kernel takes from EROS: the unforgeable capability token as the
 unit of authority; the confinement principle (an agent has only what's in its
@@ -146,11 +146,11 @@ kernel; authgate-kernel is a policy runtime for agent actions. seL4 enforces
 capability discipline at the system call boundary; authgate-kernel enforces it
 at the Action IR boundary, which is above the OS. seL4's formal verification
 achieves mechanical completeness — every execution path through the C code is
-proved correct. Freedom-kernel's formal verification (19 Kani harnesses, 4
-Lean4 theorems) covers the central invariants of `engine.rs` but is not
+proved correct. Freedom-kernel's formal work (Lean 4 proofs of abstract models and bounded TLC, run in CI; Kani harnesses written but not run, see `formal/VERIFICATION_STATUS.md`)
+covers models of the central invariants of `engine.rs` but is not
 mechanically complete over the full implementation. Freedom-kernel documents
 this gap explicitly rather than claiming seL4-grade verification. The Kani
-harnesses prove the properties that matter most — attenuation monotonicity,
+harnesses target the properties that matter most (they are not run today) — attenuation monotonicity,
 sovereignty flag unconditional blocking, no authority invention — without
 claiming to cover every code path.
 

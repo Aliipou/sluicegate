@@ -63,7 +63,7 @@ Format: `AT-X.Y ↔ DEF-X.Y` — each defense is enforced by code, not by policy
 | AT-4.1 stepwise privilege accumulation | DEF-4.1 SequenceContext tracks accumulated rights | `sequence.rs:56` |
 | AT-4.2 read-execute-write exfiltration | DEF-4.2 caller compares accumulated vs session limit | `sequence.rs:74` |
 | AT-4.3 multi-actor rights merge | DEF-4.3 policy-layer concern — sequence tracks, policy filters | (architectural) |
-| AT-4.4 high-water mark regression | DEF-4.4 bitwise OR is monotonic — Kani proof prop_seq_accumulated_monotone | `sequence.rs:57` |
+| AT-4.4 high-water mark regression | DEF-4.4 bitwise OR is monotonic — Kani harness prop_seq_accumulated_monotone (orphan file, never compiled; unit tests only) | `sequence.rs:57` |
 | AT-4.5 session boundary confusion | DEF-4.5 one SequenceContext per session, caller owns lifecycle | (architectural) |
 
 ---

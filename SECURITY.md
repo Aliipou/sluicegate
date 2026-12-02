@@ -13,18 +13,18 @@
 
 ### Properties this kernel claims
 
-The kernel makes narrow, mechanically verified claims about a specific
-~200-line Rust function (`engine.rs`). Every claim below is backed by
-either a Kani bounded model-checking harness or a Lean 4 proof with no
-`sorry`. See [`formal/`](formal/) for the artifacts.
+The kernel makes narrow claims about a specific
+~200-line Rust function (`engine.rs`). Each claim below names its intended
+mechanism. **Kani harnesses are not run on `main`** and do not currently build, so the Kani rows are NOT mechanically checked today; Lean rows are proofs about abstract models (no
+`sorry`), not about the Rust code. See [`formal/VERIFICATION_STATUS.md`](formal/VERIFICATION_STATUS.md).
 
 | Property | Mechanism |
 |---|---|
-| All 10 forbidden flags unconditionally produce BLOCKED for any input | Kani: 10 harnesses |
-| A machine with no registered owner is always BLOCKED | Kani: `prop_ownerless_machine_blocked` |
-| A machine that governs a human is always BLOCKED | Kani: `prop_machine_governs_human_blocked` |
-| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Kani: `prop_permitted_implies_no_violations`, `prop_blocked_implies_violations_non_empty` |
-| Verification is deterministic: same input always produces same output | Kani: `prop_permitted_deterministic` |
+| All 10 forbidden flags unconditionally produce BLOCKED for any input | Lean model `TCB.lean` (`forbidden_flags_always_block`); Kani: 10 harnesses, not run |
+| A machine with no registered owner is always BLOCKED | Lean model `TCB.lean` (`ownerless_machine_blocked`); Kani `prop_ownerless_machine_blocked`, not run |
+| A machine that governs a human is always BLOCKED | Lean model `TCB.lean` (`machine_cannot_govern_human`); Kani `prop_machine_governs_human_blocked`, not run |
+| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Kani (not run): `prop_permitted_implies_no_violations`, `prop_blocked_implies_violations_non_empty`. **Not mechanically checked** |
+| Verification is deterministic: same input always produces same output | Kani (not run): `prop_permitted_deterministic`. **Not mechanically checked** |
 | Delegated authority cannot exceed delegator authority (attenuation) | Lean 4: `MultiAgent.attenuated_trans`, `no_write_escalation`, `withDepth_le`, `Chain.walk_rights`, `Chain.walk_hops` |
 | IFC taint is monotone across a plan; data read is never written to a lower-labelled resource; unknown labels fail closed | Lean 4: `taint_monotone`, `Temporal.plan_no_downflow`, `unknown_label_fails_closed` |
 | A spawned child never receives more claims than its parent holds | Rust test: `verify_spawn` rejects with `ClaimNotHeld` (not a Lean theorem) |

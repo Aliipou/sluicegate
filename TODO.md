@@ -15,7 +15,7 @@
 - [x] O1: TCB ≤300 LOC, zero unsafe, deterministic (engine.rs + dag.rs + call_gate.rs ~255 LOC)
 - [x] O2: Philosophy/enforcement separation (formal/ vs tcb/ vs src/authgate/)
 - [x] O3: Complete threat taxonomy (ESC-1..6, DEL-1..5, COER-1..10, WA-1..18)
-- [~] O4: Formal language (SEMANTICS.md, Lean4, Kani ✓; TLC run pending)
+- [~] O4: Formal language (SEMANTICS.md, Lean4; Kani not run; TLC bounded run in CI)
 
 ### PHASE 1 — REAL EXECUTION CONSTRAINTS [COMPLETE — Python layer]
 - [x] O1: Python SandboxedExecutor (sandbox_executor.py) — capability-gated tool execution
@@ -100,9 +100,9 @@
 
 | Method | Status | Location |
 |--------|--------|----------|
-| Kani (Rust) | 19 harnesses proved | freedom-kernel/src/ |
+| Kani (Rust) | Harnesses written, not run on `main`; do not build (see `formal/VERIFICATION_STATUS.md`) | authgate-kernel/src/ |
 | Lean 4 | 7 theorems proved | formal/lean/ |
-| TLA+ spec | Written, not model-checked | formal/authgate_v3.tla |
+| TLA+ spec | Bounded TLC run in CI (`formal.yml`) | formal/authgate_v3.tla |
 | Property tests | 200+ Hypothesis cases | tests/test_*.py |
 
 ---
