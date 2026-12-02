@@ -163,6 +163,7 @@ For each resource in `resources_delegate`: call `can_act(actor, resource, "deleg
    - `claim.holder.name = actor.name`
    - `claim.resource.name = resource.name`
    - `claim.resource.rtype = resource.rtype`
+   - `scope_contains(claim.resource.scope, resource.scope)` (section 3)
    - `claim.confidence > 0.0`
    - `claim.expires_at` is null or `now() ≤ expires_at`
    - The relevant permission flag is `true` (`can_read` / `can_write` / `can_delegate`)
@@ -185,15 +186,21 @@ If a write is permitted but contested (another entity holds a conflicting write 
 
 ```
 scope_contains(parent, child):
-  child == parent
-  OR child.startswith(parent.rstrip("/") + "/")
-  OR parent == ""
+  if parent or child has a ".." segment ("/" and "\" both separate segments): false
+  else parent == ""
+    OR child == parent.rstrip("/")
+    OR child.startswith(parent.rstrip("/") + "/")
 ```
 
 Empty scope matches any path. Scope `/data/alice` covers `/data/alice/report.csv` but not `/data/alice2`.
+No path normalisation is done: a `..` segment on either side never matches.
 
-Scope semantics are used for claim matching when scope-aware lookup is enabled.
-In the baseline `can_act` algorithm above, scope filtering is optional (not required for conformance).
+Claim matching in `can_act` (section 2.4, step 2) requires `scope_contains`: a claim
+covers only the scope it was granted for. Earlier drafts made scope filtering optional;
+the Rust reference engine (`authgate-kernel/src/engine.rs`) ignored it, so a claim on
+`("scratch", "/tmp/bot/")` also covered `("scratch", "/etc/shadow")`. A claim with an
+empty scope still covers every scope of its resource, so registries that never set
+scope are unaffected.
 
 ---
 
