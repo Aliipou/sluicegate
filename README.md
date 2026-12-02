@@ -118,12 +118,12 @@ print(verifier.verify(Action("read-sales", actor=bot, resources_read=[data])).su
 
 ## What is verified
 
-Three layers, each with a different strength. None of them is a full proof of the Rust code.
+Three of the four layers below run on `main` (Kani does not), each with a different strength. None of them is a full proof of the Rust code. The single source of truth for what is and is not checked, including results on unmerged branches and known open gaps in the `main` TCB, is [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md).
 
 | Layer | What it covers | Status |
 |---|---|---|
-| Rust tests | Kernel behaviour | 301 library tests pass (`cargo test`) |
-| Kani | Bounded model checking of Rust properties, such as determinism and attenuation | Harnesses in [`formal/`](formal/) |
+| Rust tests | Kernel behaviour | 306 library tests pass (`cargo test --lib --no-default-features`, 2026-12-02) |
+| Kani | Bounded model checking of Rust properties | **Not run on `main`.** Harnesses exist but no CI job runs them and they do not currently build; see [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) |
 | TLA+ / TLC | Safety of the abstract state machine | Bounded model check, run in CI |
 | Lean 4 | Abstract models of the gate | Two packages, below |
 
@@ -151,10 +151,10 @@ What the Lean models cover:
 Limits you should know about:
 
 - The Lean results are about abstract models. The link from those models to the signed-token Rust code is not formalised.
-- Determinism of `verify` is checked by Kani, not Lean.
+- Determinism of `verify` is not mechanically checked (the Kani harness for it is not run).
 - There is no refinement proof from TLA+ to Rust.
 
-Details and the full gap list: [formal/README.md](formal/README.md), [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md).
+Details and the full gap list: [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md), [formal/README.md](formal/README.md), [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md).
 
 ## What it does not do
 

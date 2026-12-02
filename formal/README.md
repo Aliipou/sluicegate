@@ -28,7 +28,8 @@ No code here compiles or deploys. Correctness is established by model checking
 | `lean4/FreedomKernel/` | Lean 4 modules (TCB, Scope, Temporal, MultiAgent, Composition, Chain, Incompleteness) |
 | `plan_semantics.md` | Denotational semantics for capability plan IR |
 | `distributed/` | Distributed epoch / multi-node extension (research) |
-| `kani/` | Rust Kani verification stubs |
+| `kani/` | Kani harness drafts. Not part of any crate, never compiled; `prop_chain.rs` does not call `validate_chain` |
+| `VERIFICATION_STATUS.md` | What is checked on `main` and by CI, what is not run, results on unmerged branches, open gaps in the `main` code |
 | `proofs/` | TLAPS proof scripts |
 
 ---
@@ -98,7 +99,7 @@ cd formal/lean4/FreedomKernel && lake build
 
 Guard result (`run_axiom_guard.sh`): FreedomKernel 152 theorems, Authgate 19 theorems, 0 declared axioms, 0 violations. The count includes Lean-generated helper lemmas.
 
-Determinism of `verify` is checked by Kani (`prop_permitted_deterministic`), not Lean. Earlier Lean theorems that were true for any input (`verify_deterministic` by `rfl`, and others) were removed; the guard now fails the build on VACUOUS-THM, RESTATED and TAUTOLOGY.
+Determinism of `verify` is not mechanically checked: the Kani harness `prop_permitted_deterministic` exists but is not run (see `VERIFICATION_STATUS.md` §2). Earlier Lean theorems that were true for any input (`verify_deterministic` by `rfl`, and others) were removed; the guard now fails the build on VACUOUS-THM, RESTATED and TAUTOLOGY.
 
 The link between that abstract level and a signed-token implementation is **not formalised**. `Ed25519.lean` on the unmerged `crypto-axiom-connection` branch is work toward it. The ontological-root axioms (A0) and their two consequences live on the `nazariye-azadi` branch, outside this development.
 

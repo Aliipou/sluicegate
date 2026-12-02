@@ -105,3 +105,10 @@ Disposition unchanged; **engineering evidence upgraded:**
 - **Formal honesty:** no Lean `sorry`; proofs are at the abstract capability level and the signed-token link is not formalised — not “the implementation is verified”; see `formal/INCOMPLETENESS.md`
 - **Industry tiers:** [INDUSTRY_READINESS.md](INDUSTRY_READINESS.md) T1–T4; ops guides: KEY_MANAGEMENT, DISASTER_RECOVERY, MIGRATION
 - **Pending:** merge PR #8 → `main`
+
+## Addendum — 2026-12-02 (correction to the two addenda above)
+
+Disposition unchanged. Two earlier statements were stronger than the evidence:
+
+- **"Zero open engineering gaps" / "all original engineering gaps closed" no longer holds.** The README has no "Engineering gaps" table (that anchor is dead), and later audits found open gaps in the `main` TCB: intermediate chain nodes are not checked for expiry; a parent's `RIGHT_DELEGATE` is not required; the parent is found by its stored `proof_hash` without recomputing it; consent has no trust anchor; and the v1 `can_act` ignores claim scope. The list, with where each fix lives, is in [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) §4. The T2 "engineering-complete" tier is therefore **not met** on `main`.
+- **Kani was never run by CI on `main`.** Harnesses recorded as "proved" do not build today (see §2 of the same page). The Kani result that does exist is on an unmerged verification branch: real `dag.rs`, bounded, with stubbed crypto.

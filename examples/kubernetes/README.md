@@ -180,7 +180,7 @@ to be replaced or updated independently.
 | Audit trail | Optional, easily suppressed | Mandatory, cryptographically signed |
 | Interpretable by auditor? | Depends on agent's logging | Deterministic JSON, schema-stable |
 | Revocable at runtime? | Requires agent restart | Update Secret + pod restart (observable) |
-| Formal verification? | No | Kani harnesses cover 19 engine invariants |
+| Formal verification? | No | Partial: Lean proofs of abstract models and bounded TLC; Kani harnesses not run (see `formal/VERIFICATION_STATUS.md`) |
 
 The key insight is that application-level checks require trusting the agent's
 own judgment about whether to check. The sidecar pattern requires no such trust:

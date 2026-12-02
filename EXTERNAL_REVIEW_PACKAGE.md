@@ -129,9 +129,11 @@ python attack_harness/simulation/run_simulation.py
 pytest attack_harness/differential_fuzzer.py -v
 
 # Rust TCB tests
-cd freedom-kernel && cargo test
+cd authgate-kernel && cargo test
 
-# Kani bounded model checking
+# Kani bounded model checking: NOT RUNNABLE on main. prop_seq_* live in an orphan file
+# (src/tcb/sequence.rs is not a module) and src/kani_proofs.rs does not compile under Kani.
+# See formal/VERIFICATION_STATUS.md section 2.
 cargo kani --harness prop_seq_accumulated_monotone
 
 # Benchmarks (with --gate flag, fails build on regression)

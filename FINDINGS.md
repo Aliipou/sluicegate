@@ -48,7 +48,7 @@ Primary sources: live attack demonstrations, source code inspection, runtime mea
 - File: `src/authgate/kernel/verifier.py`, `formal/INCOMPLETENESS.md`
 - Fix: added impurity note to `verify()` docstring;
   `formal/INCOMPLETENESS.md` now has explicit "Formal scope: Rust TCB only" section
-- Reason: Kani harness `prop_permitted_deterministic` covers `engine.rs` (pure).
+- Reason: the v1 Rust `verify()` in `engine.rs` is pure (a Kani harness `prop_permitted_deterministic` targets it but is not run; see `formal/VERIFICATION_STATUS.md` §2).
   Python `verify()` writes to `_audit_log` and `_tracer` — formally it's a different function.
 - For pure-function guarantees: use Rust backend (`authgate.health_check()` reports backend).
 
@@ -99,7 +99,8 @@ Primary sources: live attack demonstrations, source code inspection, runtime mea
 
 ## LOW
 
-### [RESOLVED] L-1: sequence.rs (107 LOC) has no Kani harnesses.
+### [REOPENED 2026-12-02] L-1: sequence.rs (107 LOC) has no Kani harnesses.
+- 2026-12-02: the harnesses below are in `authgate-kernel/src/tcb/sequence.rs`, which `tcb/mod.rs` does not declare, so that file is never compiled. The compiled `SequenceContext` is `src/sequence.rs`, which has no harnesses. No CI job runs Kani. See `formal/VERIFICATION_STATUS.md` §2.
 - File: `freedom-kernel/src/tcb/sequence.rs`
 - Fix: 5 Kani harnesses added inside `#[cfg(kani)]` block:
   - `prop_seq_accumulated_monotone` — high-water mark property

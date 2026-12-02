@@ -23,7 +23,7 @@
 
 | System | Formally verified? |
 |---|---|
-| authgate-kernel | Partial (Kani 19 harnesses, Lean 4 4 theorems) |
+| authgate-kernel | Partial: Lean 4 proofs of abstract models and bounded TLC, run in CI. Kani harnesses exist but are not run on `main` (see `formal/VERIFICATION_STATUS.md`) |
 | OPA | No — Rego interpreter is not formally verified |
 | SELinux | No — policy language is not formally verified |
 | Object-cap | Varies — E language has theoretical proofs; Capsicum is not proved |
@@ -78,7 +78,7 @@ authgate-kernel is the only system in this comparison that simultaneously:
 2. Provides cryptographic attestation of individual decisions
 3. Enforces human principal sovereignty as a structural invariant
 4. Targets autonomous agent systems as the primary use case
-5. Is partially formally verified
+5. Has partial formal coverage (Lean proofs of abstract models, bounded TLC; no proof of the Rust code)
 
 **Gap vs object-capability systems:** Object-cap systems (Cap'n Proto, Capsicum) have
 stronger theoretical foundations (confining power is unforgeable), but do not model

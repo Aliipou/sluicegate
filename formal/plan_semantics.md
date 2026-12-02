@@ -57,8 +57,8 @@ checks them heuristically, but cannot guarantee completeness.
 
 ## Decidable Fragment: What Can Be Formally Verified
 
-The following properties are **decidable** and formally verified in the Kani
-harnesses (Phase 3):
+The following properties are **decidable** and were targeted by Kani
+harnesses (Phase 3). Those harnesses are not run on `main` (see `VERIFICATION_STATUS.md` §2), so none of these is mechanically verified today:
 
 | Property | Formulation | Complexity |
 |---|---|---|

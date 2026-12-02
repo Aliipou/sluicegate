@@ -6,7 +6,7 @@ Do not claim a tier without meeting every gate on that row.
 | Tier | Git branch | Audience | Gate |
 |------|------------|----------|------|
 | **T1 Assurance-bounded** | `tier/assurance-bounded` | Researchers, formal-methods reviewers | Minimal formal core; every `sorry`/axiom/non-goal named |
-| **T2 Engineering-complete** | `tier/engineering-complete` | Kernel engineers, CI owners | T1 + zero open [Engineering gaps](README.md#engineering-gaps) + formal/seccomp/sandbox CI green |
+| **T2 Engineering-complete** | `tier/engineering-complete` | Kernel engineers, CI owners | T1 + zero open gaps in [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) §4 + formal/seccomp/sandbox CI green |
 | **T3 Deployable reference** | `tier/deployable-reference` | Platform teams, early adopters | T2 + Docker/compose, K8s sidecar, probes, Prometheus, runbooks |
 | **T4 Production infra-ready** | `tier/production-infra-ready` | Security-conscious production | T3 + KMS guide, DR, migration tooling, advisory process, 100% code-addressable [deployment checklist](DEPLOYMENT_READINESS.md) |
 
@@ -21,7 +21,7 @@ Do not claim a tier without meeting every gate on that row.
 | Axioms A1–A7 stated | [AXIOMATIC_FOUNDATION.md](AXIOMATIC_FOUNDATION.md) |
 | Proved vs admitted split | [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md) |
 | Bounded TLC | [formal/tlc_run.log](formal/tlc_run.log), CI `formal.yml` |
-| Kani TCB harnesses | [formal/COVERAGE.md](formal/COVERAGE.md) |
+| Kani TCB harnesses (**not run on `main`**; harnesses do not build) | [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) §2 |
 | Lean: abstract level only (no sorry; signed-token link not formalised) | `formal/lean4/` |
 
 **Not claimed:** Full refinement TLA+→Rust, semantic intent, infinite-horizon safety.
@@ -30,11 +30,11 @@ Do not claim a tier without meeting every gate on that row.
 
 ## T2 — Engineering-complete
 
-**Claim:** All engineering gaps from the original audit are closed or explicitly scoped.
+**Claim:** All engineering gaps from the original audit are closed or explicitly scoped. **Status 2026-12-02: not met**: open TCB gaps are listed in [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) §4.
 
 | Requirement | Artifact |
 |-------------|----------|
-| Engineering gaps table empty | [README.md#engineering-gaps](README.md#engineering-gaps) |
+| Open TCB gaps closed (**not met** on `main`, 2026-12-02) | [formal/VERIFICATION_STATUS.md](formal/VERIFICATION_STATUS.md) §4 |
 | WASM sandbox CI | `.github/workflows/sandbox.yml` |
 | Seccomp adversarial CI | `.github/workflows/seccomp.yml` |
 | TLC + Lean CI | `.github/workflows/formal.yml` |

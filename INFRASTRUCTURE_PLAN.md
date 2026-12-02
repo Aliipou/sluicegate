@@ -193,7 +193,7 @@ The trust root becomes configurable: `{Human, Market, DAO, Contract}` can all be
 `constitutional_economy.py`, `sovereignty_metrics.py`, `persuasion.py` are extensions. They must stay in `extensions/` and `analysis/`. If they move into the TCB enforcement path, the formal guarantees become meaningless.
 
 **2. Claiming full formal verification before it's true**  
-The Rust TCB has bounded model checking (Kani) and theorem proofs (Lean4) over specific properties. The Python layer has none. Claims must be scoped: "Rust TCB: engine.rs has mechanically verified core invariants."
+The Rust TCB has Lean 4 proofs over abstract models of specific properties; Kani harnesses exist but are not run on `main`. The Python layer has none. Claims must be scoped: "Lean models of the TCB core invariants are proved; the Rust code itself is tested, not verified."
 
 **3. Premature distribution**  
 Do not attempt distributed/federated deployment before:

@@ -60,10 +60,10 @@ Status-table row (do not upgrade without evidence):
 | Artifact | Status |
 |---|---|
 | TLA+ `AuthGateV3` invariants (I1–I8, BigSafety, PermitSoundness) | **TLC VERIFIED** 2026-08-20 on `MC_AuthGateV3` with `Len(audit_log)≤1`, safety-only (no WF); 4227 distinct states, no error — see `formal/tlc_run.log`. Larger bound (`≤3`) is overnight budget. |
-| Lean 4 attenuation / scope theorems | Partial: some proved, some `sorry` (see `formal/COVERAGE.md`) |
-| Kani harnesses on Rust TCB | Bounded model checking — **not** unbounded proof (Parno distinction) |
-| Verus unbounded proofs | **NOT STARTED** |
-| Squirrel / Tamarin symbolic proofs of key-reuse in delegation+audit | **NOT STARTED** (Blanchet path: symbolic first) |
+| Lean 4 attenuation / scope theorems | Proved over abstract models, 0 `sorry` (axiom guard in CI); not linked to the Rust code |
+| Kani harnesses on Rust TCB | **Not run on `main`** (see `formal/VERIFICATION_STATUS.md` §2). Where run (unmerged branch, real `dag.rs`), bounded model checking with stubbed crypto — **not** unbounded proof (Parno distinction) |
+| Verus unbounded proofs | Pilot on a hand copy of the `dag.rs` walk: 9 verified (PR #20, unmerged). Not the Rust source |
+| Squirrel / Tamarin symbolic proofs of key-reuse in delegation+audit | Tamarin pilot (PR #21, unmerged); Squirrel not started |
 | Iris / RefinedRust | **NOT STARTED** (Krebbers estimate: 1–1.5y) |
 
 ---
