@@ -229,12 +229,13 @@ jobs:
       - name: cargo audit
         run: |
           cargo install cargo-audit --locked
-          # Ignore list mirrors authgate-kernel/deny.toml: only the two pyo3
-          # advisories (affected APIs not called by this crate; reasons and
+          # Ignore list mirrors authgate-kernel/deny.toml: the two pyo3
+          # advisories (affected APIs not called by this crate) and RUSTSEC-2026-0620
+          # (curve25519-dalek AVX-512 backend, nightly-only; expires 2027-01-31); reasons and
           # review dates in deny.toml). Do not add an ignore without a written
           # reachability note and a review date.
           cargo audit \
-            --ignore RUSTSEC-2025-0020 --ignore RUSTSEC-2026-0177
+            --ignore RUSTSEC-2025-0020 --ignore RUSTSEC-2026-0177 --ignore RUSTSEC-2026-0620
 
   api-smoke:
     name: API smoke test
