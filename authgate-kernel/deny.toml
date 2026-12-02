@@ -11,6 +11,16 @@ ignore = [
   # `new_closure`/`new_closure_bound` (grep src/ — zero uses). Fix needs pyo3 >=0.29.
   # Re-review when pyo3 is upgraded, or by 2027-01-10 at the latest.
   "RUSTSEC-2026-0177",
+  # RUSTSEC-2026-0620 — curve25519-dalek 1.1.0-5.0.0 (we use 4.1.3): the AVX-512 IFMA
+  # backend can give wrong scalar-multiplication results on attacker-chosen points.
+  # Reviewed 2026-12-02. NOT REACHABLE in our builds: in 4.1.3 that backend is compiled
+  # only under cfg(nightly), which build.rs sets only on a nightly rustc
+  # (src/backend/mod.rs: `#[cfg(all(curve25519_dalek_backend = "simd", nightly))]`).
+  # No workflow in .github/workflows uses nightly. A nightly build of this crate WOULD
+  # be affected on AVX-512 IFMA CPUs.
+  # Remove when curve25519-dalek is upgraded out of the affected range, or by
+  # 2027-01-31 at the latest.
+  "RUSTSEC-2026-0620",
 ]
 
 [licenses]
