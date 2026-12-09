@@ -91,7 +91,7 @@ The kill-test disposition above stands. Additional artifacts landed for review:
 - Bounded TLC run of AuthGateV3 — no error found (`formal/tlc_run.log`)
 - `REVIEW_PACKET.md` — packaging for external readers
 - `FREEDOM_THEORY_POSITION.md`, `MCP_STANDARDIZATION.md` — positioning notes (do not alter the STATUS kill-tests)
-- **Infra-ready HTTP verifier** — defined in `INFRA.md`: **zero open engineering gaps** + required CI green; includes admin-gated `/machine`+`/claim`, attenuating `/delegate`, `/readyz`+`/metrics`, Docker/compose, formal/seccomp/sandbox CI
+- **Infra-ready HTTP verifier** — `INFRA.md` defined this bar as no open engineering gaps plus required CI green. That bar is **not met** on `main`. Kani is not run in CI. `validate_chain` does not check intermediate-node expiry, does not require parent `RIGHT_DELEGATE`, and finds a parent by the stored `proof_hash` without recomputing it. v1 `can_act` scope is still open PR #26.
 - **Landed on `main`** (2026-08-20): CI + TCB + Sandbox green; obsolete branches (`feat/theory-gaps`, `infra/ready`, …) deleted
 - Figures: `docs/figures/` (regenerate with `python scripts/render_infographic.py`)
 
@@ -99,7 +99,7 @@ The kill-test disposition above stands. Additional artifacts landed for review:
 
 Disposition unchanged; **engineering evidence upgraded:**
 
-- **All original engineering gaps closed** — WASM sandbox CI, seccomp adversarial CI, TLC+Lean CI, CLI smoke; see README [Engineering gaps](README.md#engineering-gaps)
+- **Original engineering-gap closure is not met** — sandbox, seccomp, TLC, Lean, and CLI jobs exist, and the README "Engineering gaps" table they pointed at is gone. Open TCB gaps remain; see the 2026-08-20 addendum above. This line is a correction, not a claim that the gaps were closed.
 - **CI 5/5 green** on `with-legitimacy` ([PR #8](https://github.com/Aliipou/sluicegate/pull/8)): CI, Formal, Seccomp, Sandbox, TCB Test Suite
 - **New modules:** `seccomp.rs`, `session_clock.rs`; Lean FreedomKernel lake build fixed (Lean 4.14)
 - **Formal honesty:** no Lean `sorry`; proofs are at the abstract capability level and the signed-token link is not formalised — not “the implementation is verified”; see `formal/INCOMPLETENESS.md`

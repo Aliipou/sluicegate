@@ -116,14 +116,14 @@ print(verifier.verify(Action("read-sales", actor=bot, resources_read=[data])).su
 
 **Sandboxing:** `cargo build --features sandbox` adds a WASM executor limited to the permitted rights. On Linux, `SeccompExecutor` applies a matching syscall allowlist.
 
-## What is verified
+## What is checked
 
 Three layers, each with a different strength. None of them is a full proof of the Rust code.
 
 | Layer | What it covers | Status |
 |---|---|---|
-| Rust tests | Kernel behaviour | 301 library tests pass (`cargo test`) |
-| Kani | Bounded model checking of Rust properties, such as determinism and attenuation | Harnesses in [`formal/`](formal/) |
+| Rust tests | Kernel behaviour | Run in CI: `cargo test --no-default-features --locked` (Rust 1.96.0) |
+| Kani | Bounded model checking of Rust properties, such as determinism and attenuation | Harnesses in [`formal/`](formal/); not run in CI |
 | TLA+ / TLC | Safety of the abstract state machine | Bounded model check, run in CI |
 | Lean 4 | Abstract models of the gate | Two packages, below |
 
@@ -151,7 +151,7 @@ What the Lean models cover:
 Limits you should know about:
 
 - The Lean results are about abstract models. The link from those models to the signed-token Rust code is not formalised.
-- Determinism of `verify` is checked by Kani, not Lean.
+- Determinism of `verify` is not a Lean theorem. A Kani harness for it is not run in CI.
 - There is no refinement proof from TLA+ to Rust.
 
 Details and the full gap list: [formal/README.md](formal/README.md), [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md).
