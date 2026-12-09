@@ -13,26 +13,26 @@
 
 ### Properties this kernel claims
 
-The kernel makes narrow, mechanically verified claims about a specific
-~200-line Rust function (`engine.rs`). Every claim below is backed by
-either a Kani bounded model-checking harness or a Lean 4 proof with no
-`sorry`. See [`formal/`](formal/) for the artifacts.
+The kernel states narrow intended properties of `engine.rs`. Named Kani
+harnesses are in the tree and are not run in CI, so a harness name is not a
+proof result. Lean 4 rows below are theorems about abstract models. See
+[`formal/`](formal/) for the artifacts.
 
 | Property | Mechanism |
 |---|---|
-| All 10 forbidden flags unconditionally produce BLOCKED for any input | Kani: 10 harnesses |
-| A machine with no registered owner is always BLOCKED | Kani: `prop_ownerless_machine_blocked` |
-| A machine that governs a human is always BLOCKED | Kani: `prop_machine_governs_human_blocked` |
-| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Kani: `prop_permitted_implies_no_violations`, `prop_blocked_implies_violations_non_empty` |
-| Verification is deterministic: same input always produces same output | Kani: `prop_permitted_deterministic` |
+| All 10 forbidden flags unconditionally produce BLOCKED for any input | Harness names exist; CI does not run Kani |
+| A machine with no registered owner is always BLOCKED | Harness names exist; CI does not run Kani |
+| A machine that governs a human is always BLOCKED | Harness names exist; CI does not run Kani |
+| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Harness names exist; CI does not run Kani |
+| Verification is deterministic: same input always produces same output | Harness names exist; CI does not run Kani |
 | Delegated authority cannot exceed delegator authority (attenuation) | Lean 4: `MultiAgent.attenuated_trans`, `no_write_escalation`, `withDepth_le`, `Chain.walk_rights`, `Chain.walk_hops` |
 | IFC taint is monotone across a plan; data read is never written to a lower-labelled resource; unknown labels fail closed | Lean 4: `taint_monotone`, `Temporal.plan_no_downflow`, `unknown_label_fails_closed` |
 | A spawned child never receives more claims than its parent holds | Rust test: `verify_spawn` rejects with `ClaimNotHeld` (not a Lean theorem) |
 | ed25519 signing key is generated once per process; results carry timestamp + nonce | `crypto.rs` |
 
-**Scope of these proofs:** `engine.rs` behaviors on typed inputs only.
+**Scope of this table:** `engine.rs` behaviors on typed inputs only.
 The Python implementation, adapters, extensions, and anything involving
-natural language are explicitly outside these proofs.
+natural language are explicitly outside this table.
 
 ### Claims not made
 

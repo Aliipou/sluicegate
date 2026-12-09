@@ -1,0 +1,47 @@
+name: Library tests
+
+# The rust-check job builds and lints. tcb-tests.yml filters `cargo test --lib`
+# and marks the full lib run continue-on-error. This workflow is the fail-closed
+# run of the library suite without default features (no pyo3). Kani is not
+# invoked here: a green job that skipped Kani would repeat the overclaim.
+
+on:
+  push:
+    branches: [main, master, ci/**]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-lib-tests:
+    name: cargo test --no-default-features
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: authgate-kernel
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install pinned stable Rust 1.96.0
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.0
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+
+      - name: Run the library test suite
+        run: cargo test --no-default-features --locked
+
+  doc-honesty:
+    name: Entry-point docs match executed checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Reject Kani-proved and closed-gap claims
+        run: python3 scripts/ci_doc_honesty.py
