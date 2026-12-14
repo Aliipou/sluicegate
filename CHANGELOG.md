@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- wasmtime 49.0.5 -> 50.0.4 (optional `sandbox` feature): RUSTSEC-2026-0566..0573 and 0633..0648. The 49.x line has no fix for 0633..0648; 50.x needs rustc >= 1.97.
+- serde_json 1.0.149 -> 1.0.157 (RUSTSEC-2026-0649, 0650, 0659); pin-project-lite 0.2.17 (yanked) -> 0.2.19.
+- RUSTSEC-2026-0620 (curve25519-dalek 4.1.3 AVX-512 backend) ignored until 2027-01-31: that backend is compiled only on nightly rustc, and no workflow uses nightly. Reason in `authgate-kernel/deny.toml`.
+
 ### Changed
 
 - Formal: removed six Lean theorems that held for any input; added `Composition.lean` (veto lattice) and `Chain.lean` (delegation chain), and made the axiom guard fail on vacuous, restated and tautological theorems. Authgate: deleted `rights_sufficiency_correct` (restated its hypothesis).
