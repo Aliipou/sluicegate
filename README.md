@@ -153,6 +153,9 @@ Limits you should know about:
 - The Lean results are about abstract models. The link from those models to the signed-token Rust code is not formalised.
 - Determinism of `verify` is not a Lean theorem. A Kani harness for it is not run in CI.
 - There is no refinement proof from TLA+ to Rust.
+- `Chain.lean` bounds the walk at 16 hops (17 nodes), which is what `dag.rs` does. On `main`, `dag.rs` does not check intermediate-node expiry, does not require the parent's DELEGATE right, and does not recompute `proof_hash`. Tests named `gap_*` in [`authgate-kernel/src/tcb/dag_gap_tests.rs`](authgate-kernel/src/tcb/dag_gap_tests.rs) pass because these gaps are open.
+
+The same walk was also tried with Verus, Kani, Flux, Creusot, Prusti, Aeneas, and RefinedRust in the private lab repo `sg-rust-verif-lab`. Those runs are not in this repository and work on lab copies of `dag.rs`, not on this file. Verus verified a hand copy. Kani verified a bounded harness with stubbed signatures. Flux checked bounds only. Creusot left goals open. Prusti proved nothing. Aeneas extracted Lean and proved no theorem. RefinedRust emitted Rocq on 2026-12-02, and the CI job stopped before Rocq checked it. None of that is a proof of this `dag.rs` with real signatures.
 
 Details and the full gap list: [formal/README.md](formal/README.md), [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md).
 

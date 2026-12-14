@@ -1,6 +1,7 @@
 /// TCB — Trusted Computing Base.
 ///
-/// Everything in this module is subject to formal verification (Kani + Lean 4).
+/// Kani harnesses and Lean 4 models target this module. CI does not run Kani,
+/// and the Lean results are about abstract models, not this Rust code.
 /// Everything outside this module is UNTRUSTED — adapters, FFI, registry, verifier.
 ///
 /// # TCB surface area (intentionally minimal)
@@ -38,3 +39,5 @@ mod tests;
 mod hardening_tests;
 #[cfg(test)]
 mod consent_redteam;
+#[cfg(test)]
+mod dag_gap_tests;
