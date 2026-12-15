@@ -11,6 +11,14 @@ ignore = [
   # `new_closure`/`new_closure_bound` (grep src/ — zero uses). Fix needs pyo3 >=0.29.
   # Re-review when pyo3 is upgraded, or by 2027-01-10 at the latest.
   "RUSTSEC-2026-0177",
+  # RUSTSEC-2026-0620 — curve25519-dalek 1.1.0..=5.0.0 AVX-512 backend gives wrong
+  # scalar-mult results on attacker-chosen points. Reviewed 2026-12-14. NOT REACHABLE in
+  # shipped builds: we lock 4.1.3 (via ed25519-dalek 2), where the AVX-512 backend is
+  # only compiled on a NIGHTLY rustc; every release/CI build uses stable. Fix is
+  # curve25519-dalek >=5.1.0, which needs an ed25519-dalek major bump. Do not build
+  # release artifacts with nightly while this ignore stands.
+  # Time-boxed: remove or re-review by 2027-01-31 at the latest.
+  "RUSTSEC-2026-0620",
 ]
 
 [licenses]
