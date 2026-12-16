@@ -1,6 +1,6 @@
 -- formal/lean4/FreedomKernel/A0FiniteModel.lean
 -- A finite, NON-TRIVIAL model of the book's whole axiom set (A0 theological axioms plus the
--- ownership ontology), with two entities: one human and one machine.
+-- ownership ontology), with three entities: two humans and one machine.
 --
 -- Why this file exists. OntologicalRootModel.lean shows that the two A0 ownership axioms are
 -- not contradictory, but (a) its domain is `Entity` with a `String` id, so it is not finite,
@@ -8,7 +8,7 @@
 -- empty `Owns` cannot satisfy the ontology axiom "every machine has an identifiable human
 -- owner", so that model says nothing about the axiom set the stack actually starts from.
 -- Here every axiom of FORMAL-CORE (A0, A1 Tawhid, A2 Ma'ad, the seven ontology axioms) is
--- a field of `BookAxioms`, and `twoModel` satisfies all of them with a real ownership edge
+-- a field of `BookAxioms`, and `bookModel` satisfies all of them with a real ownership edge
 -- (the human owns the machine), a real delegation and a real act.
 --
 -- WHAT THIS ESTABLISHES, EXACTLY: the axiom set is satisfiable, hence consistent relative to
@@ -65,8 +65,9 @@ structure BookAxioms (E R T X : Type) where
   o_delegated : ∀ m r, DelegatedProperty m r →
     Machine m ∧ ∃ h, Person h ∧ Owns h m ∧ OwnsRes h r ∧ ExplicitDelegation h m r
 
-/-- The two-element domain. -/
-inductive Ent | human | machine
+/-- The domain: two humans (so "no human owns another human" has a case with distinct
+persons to check) and one machine. -/
+inductive Ent | human | human2 | machine
   deriving DecidableEq, Repr
 
 inductive Res | file
@@ -79,26 +80,26 @@ inductive Act | write
   deriving DecidableEq, Repr
 
 /-- The domain is finite: this list contains every entity. -/
-def allEnt : List Ent := [Ent.human, Ent.machine]
+def allEnt : List Ent := [Ent.human, Ent.human2, Ent.machine]
 
 theorem allEnt_complete (e : Ent) : e ∈ allEnt := by
   cases e <;> simp [allEnt]
 
 -- Interpretation (Bool-valued, so every field is decided by evaluation).
-def person : Ent → Bool | .human => true | .machine => false
-def machine : Ent → Bool | .human => false | .machine => true
+def person : Ent → Bool | .machine => false | _ => true
+def machine : Ent → Bool | .machine => true | _ => false
 def owns : Ent → Ent → Bool
   | .human, .machine => true
   | _, _ => false
-def ownsRes : Ent → Res → Bool | .human, .file => true | .machine, .file => false
-def mscope : Ent → Res → Bool | .machine, .file => true | .human, .file => false
+def ownsRes : Ent → Res → Bool | .human, .file => true | _, _ => false
+def mscope : Ent → Res → Bool | .machine, .file => true | _, _ => false
 def deleg : Ent → Ent → Res → Bool | .human, .machine, .file => true | _, _, _ => false
-def delegated : Ent → Res → Bool | .machine, .file => true | .human, .file => false
-def does : Ent → Act → Bool | .human, .write => true | .machine, .write => false
+def delegated : Ent → Res → Bool | .machine, .file => true | _, _ => false
+def does : Ent → Act → Bool | .human, .write => true | _, _ => false
 def final : Time → Bool | .now => false | .last => true
 
 /-- The model. Every field is proved by case analysis over the finite carriers. -/
-def twoModel : BookAxioms Ent Res Time Act where
+def bookModel : BookAxioms Ent Res Time Act where
   Person e := person e = true
   Machine e := machine e = true
   OwnedByGod e := person e = true
@@ -131,10 +132,12 @@ def twoModel : BookAxioms Ent Res Time Act where
     intro m hm
     cases m
     · simp [machine] at hm
+    · simp [machine] at hm
     · exact ⟨Ent.human, rfl, rfl⟩
   o_scope := by
     intro m r hm _
     cases m <;> cases r
+    · simp [machine] at hm
     · simp [machine] at hm
     · exact ⟨Ent.human, rfl, rfl, rfl⟩
   o_machine_not_own_human := by
@@ -144,22 +147,38 @@ def twoModel : BookAxioms Ent Res Time Act where
     intro m r hd
     cases m <;> cases r
     · simp [delegated] at hd
+    · simp [delegated] at hd
     · exact ⟨rfl, Ent.human, rfl, rfl, rfl, rfl⟩
 
+/-- Earlier name of `bookModel` (when the domain had two elements), kept so that existing
+review scripts still elaborate. -/
+abbrev twoModel := bookModel
+
 /-- Consistency witness: the whole axiom set is inhabited by a finite structure. -/
-theorem book_axioms_consistent : Nonempty (BookAxioms Ent Res Time Act) := ⟨twoModel⟩
+theorem book_axioms_consistent : Nonempty (BookAxioms Ent Res Time Act) := ⟨bookModel⟩
 
 -- Non-vacuity: the model is not the empty-relation model. Each relation the axioms
 -- constrain has at least one true instance, so the axioms are exercised, not satisfied by
 -- emptiness.
-theorem nonvacuous_owns : twoModel.Owns Ent.human Ent.machine := rfl
-theorem nonvacuous_person : twoModel.Person Ent.human := rfl
-theorem nonvacuous_machine : twoModel.Machine Ent.machine := rfl
-theorem nonvacuous_delegation : twoModel.DelegatedProperty Ent.machine Res.file := rfl
-theorem nonvacuous_act : twoModel.Does Ent.human Act.write := rfl
-theorem nonvacuous_answerable : twoModel.Ans Ent.human Act.write Time.last := rfl
-theorem final_not_trivial : ¬ twoModel.Final Time.now := by
-  simp [twoModel, final]
+theorem nonvacuous_owns : bookModel.Owns Ent.human Ent.machine := rfl
+theorem nonvacuous_person : bookModel.Person Ent.human := rfl
+theorem nonvacuous_machine : bookModel.Machine Ent.machine := rfl
+theorem nonvacuous_delegation : bookModel.DelegatedProperty Ent.machine Res.file := rfl
+theorem nonvacuous_act : bookModel.Does Ent.human Act.write := rfl
+theorem nonvacuous_answerable : bookModel.Ans Ent.human Act.write Time.last := rfl
+/-- Non-vacuity of `o_no_human_owns_human`: its premise holds for a pair of distinct persons
+in the model, and the conclusion is checked for that pair (and the reverse pair). -/
+theorem two_distinct_persons_exist :
+    ∃ a b : Ent, bookModel.Person a ∧ bookModel.Person b ∧ a ≠ b :=
+  ⟨Ent.human, Ent.human2, rfl, rfl, by decide⟩
+
+theorem no_human_owns_human_exercised :
+    bookModel.Person Ent.human ∧ bookModel.Person Ent.human2 ∧ Ent.human ≠ Ent.human2 ∧
+      ¬ bookModel.Owns Ent.human Ent.human2 ∧ ¬ bookModel.Owns Ent.human2 Ent.human := by
+  refine ⟨rfl, rfl, by decide, ?_, ?_⟩ <;> simp [bookModel, owns]
+
+theorem final_not_trivial : ¬ bookModel.Final Time.now := by
+  simp [bookModel, final]
 
 /-- With A0, "no human owns another human" is derivable (and holds even for h1 = h2). -/
 theorem no_human_owns_human_from_a0 {E R T X : Type} (M : BookAxioms E R T X)
@@ -203,16 +222,16 @@ def toCore {E R T X : Type} (M : BookAxioms E R T X) : CoreAxioms E R where
   o_machine_not_own_human := M.o_machine_not_own_human
   o_delegated := M.o_delegated
 
-/-- The core holds in the two-element model read without any theological predicate. -/
-def coreModel : CoreAxioms Ent Res := toCore twoModel
+/-- The core holds in the same finite model, read without any theological predicate. -/
+def coreModel : CoreAxioms Ent Res := toCore bookModel
 
 theorem core_consistent_without_a0 : Nonempty (CoreAxioms Ent Res) := ⟨coreModel⟩
 
-/-- A0 is not a consequence of the core: the core model holds, and reading `OwnedByGod` as
-"nobody" (the empty predicate) violates A0's `a0_owned_by_god` in that same model. This is
-close to trivial (the core has no God symbol at all), which is the point: nothing the
-kernel relies on mentions A0, so A0 is an extra assumption, never a derived one. -/
-theorem a0_independent_of_core :
+/-- What is proved, exactly: in the core model, reading `OwnedByGod` as the empty predicate
+violates A0's `a0_owned_by_god` (some person is not "owned by God" under that reading). So
+this core model does not force A0. It is nearly trivial, because the core has no God symbol
+at all; it is NOT a general independence proof, and it says nothing about other readings. -/
+theorem core_model_does_not_force_a0 :
     ¬ (∀ h : Ent, coreModel.Person h → (fun _ : Ent => False) h) := by
   intro hall
   exact hall Ent.human rfl

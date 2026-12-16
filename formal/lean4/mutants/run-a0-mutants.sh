@@ -50,11 +50,15 @@ mutate m4_no_final_time \
   "def final : Time → Bool | .now => false | .last => true" \
   "def final : Time → Bool | .now => false | .last => false"
 mutate m5_human_machine_overlap \
-  "def machine : Ent → Bool | .human => false | .machine => true" \
-  "def machine : Ent → Bool | .human => true | .machine => true"
+  "def machine : Ent → Bool | .machine => true | _ => false" \
+  "def machine : Ent → Bool | .machine => true | _ => true"
 mutate m6_human_owns_human \
   "  | .human, .machine => true" \
   "  | .human, .machine => true
   | .human, .human => true"
+mutate m7_human_owns_other_human \
+  "  | .human, .machine => true" \
+  "  | .human, .machine => true
+  | .human, .human2 => true"
 
 exit $fail
