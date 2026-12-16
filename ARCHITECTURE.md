@@ -59,7 +59,7 @@ Outside TCB (extension layer):
 
 ## 2. Trusted Computing Base (TCB)
 
-The TCB is the minimal set of code that must be correct for the security properties to hold. Every line is subject to Kani model-checking and Lean 4 proofs.
+The TCB is the minimal set of code that must be correct for the security properties to hold. Kani is not run in CI. Lean proofs in this repo are about abstract models, and this tree does not claim that every line has been model-checked.
 
 ### Components
 
