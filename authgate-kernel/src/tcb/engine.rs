@@ -72,7 +72,7 @@ pub(crate) fn verify(
 
         // Bug 2 + Bug 5 fix: full chain with signatures + attenuation enforcement.
         // validate_chain receives all_proofs so intermediate delegation nodes can be found.
-        if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, action.min_epoch) {
+        if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, action.min_epoch, now) {
             return Decision::Deny { reason };
         }
 
