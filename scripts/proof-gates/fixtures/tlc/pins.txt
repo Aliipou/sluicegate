@@ -1,0 +1,8 @@
+# Self-test pin file for scripts/proof-gates/self-test-tlc.sh (format: see tlc-gate.sh).
+Violated INVARIANT Inv
+Deadlock INVARIANT Inv
+Holds INVARIANT Inv
+Holds MIN_STATES 5
+NoInvariant INVARIANT
+DeadlockOff INVARIANT Inv
+Commented INVARIANT Inv

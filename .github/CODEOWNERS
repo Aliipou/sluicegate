@@ -1,2 +1,9 @@
 # Code owners — all changes require review from the repo owner
 * @Aliipou
+
+# Proof gates (owner-approved 2026-12-22): changing what CI accepts as proved needs the owner.
+/formal/tlc-invariants.txt         @Aliipou
+/scripts/proof-gates/              @Aliipou
+/.github/workflows/formal.yml      @Aliipou
+/formal/lean4/run_axiom_guard.sh   @Aliipou
+/formal/lean4/check_axioms.lean    @Aliipou
