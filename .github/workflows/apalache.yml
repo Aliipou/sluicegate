@@ -11,6 +11,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every run step is bash -eo pipefail: a failure inside `cmd | tee` / `cmd | grep` fails it.
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -39,8 +44,9 @@ jobs:
             "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache-${APALACHE_VERSION}.tgz"
           echo "${APALACHE_SHA256}  $RUNNER_TEMP/apalache.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/apalache.tgz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/apalache-${APALACHE_VERSION}/bin/apalache-mc" version | tee /dev/stderr \
-            | grep -q "${APALACHE_VERSION}"
+          v=$("$RUNNER_TEMP/apalache-${APALACHE_VERSION}/bin/apalache-mc" version)
+          echo "$v"
+          grep -q "${APALACHE_VERSION}" <<<"$v"
 
       - name: Apalache gate (bounded, inductive, witnesses, fixtures)
         env:

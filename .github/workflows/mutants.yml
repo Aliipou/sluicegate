@@ -11,6 +11,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every run step is bash -eo pipefail: a failure inside `cmd | tee` / `cmd | grep` fails it.
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -42,7 +47,9 @@ jobs:
             "https://github.com/sourcefrog/cargo-mutants/releases/download/v${CARGO_MUTANTS_VERSION}/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz"
           mkdir -p "$RUNNER_TEMP/cm" && tar xzf "$RUNNER_TEMP/cm.tgz" -C "$RUNNER_TEMP/cm"
           install "$(find "$RUNNER_TEMP/cm" -name cargo-mutants -type f | head -1)" "$HOME/.cargo/bin/"
-          cargo mutants --version | grep -q "${CARGO_MUTANTS_VERSION}"
+          v=$(cargo mutants --version)
+          echo "$v"
+          grep -q "${CARGO_MUTANTS_VERSION}" <<<"$v"
       - name: cargo mutants (shard ${{ matrix.shard }}/${{ env.SHARDS }})
         env:
           # cargo-mutants copies only authgate-kernel/; point the differential test at the

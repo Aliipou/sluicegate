@@ -13,6 +13,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every run step is bash -eo pipefail: a failure inside `cmd | tee` / `cmd | grep` fails it.
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
