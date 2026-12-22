@@ -44,6 +44,10 @@ jobs:
           install "$(find "$RUNNER_TEMP/cm" -name cargo-mutants -type f | head -1)" "$HOME/.cargo/bin/"
           cargo mutants --version | grep -q "${CARGO_MUTANTS_VERSION}"
       - name: cargo mutants (shard ${{ matrix.shard }}/${{ env.SHARDS }})
+        env:
+          # cargo-mutants copies only authgate-kernel/; point the differential test at the
+          # committed sample file in the checkout.
+          SMT_DIFF_SAMPLES: ${{ github.workspace }}/formal/smt/differential_samples.json
         run: |
           # Exit code 2/3 (missed/timeout) is judged by the gate in the verdict job; the run
           # itself must still produce outcomes.json, which the gate requires per shard.

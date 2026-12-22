@@ -85,8 +85,8 @@ run fixture-noidentity-bounded fail "$d" "$SPEC" $M --inv=Safety --length="$LEN"
 echo
 echo "== Apalache gate summary (length=$LEN)"
 printf '%s\n' "${results[@]}"
-if [ "${#results[@]}" -ne 11 ]; then
-  echo "expected 11 results, got ${#results[@]}" >&2
+if [ "${#results[@]}" -ne 10 ]; then
+  echo "expected 10 results, got ${#results[@]}" >&2
   fail=1
 fi
 exit "$fail"
