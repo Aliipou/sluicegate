@@ -349,7 +349,7 @@ mod tests {
         let root_sk = random_key();
         let gate = CallGate::new(root_sk.verifying_key());
         let delegator_sk = random_key();
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
+        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
         assert_eq!(gate.execute(&action, NOW), Decision::Permit);

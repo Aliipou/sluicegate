@@ -18,8 +18,22 @@
 
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use sha2::{Digest, Sha256};
-use crate::tcb::types::{CapabilityProof, IssuerRef};
+use crate::tcb::types::{CapabilityProof, IssuerRef, RIGHT_DELEGATE};
 
+/// A proof's identity, DERIVED from its content: SHA-256(canonical bytes) with `proof_hash` zeroed,
+/// exactly as every producer computes it. The stored `proof_hash` is not signed, so it is never
+/// trusted as an identity (parent lookup, revocation lookup) without comparing it to this.
+pub(crate) fn content_hash(p: &CapabilityProof) -> [u8; 32] {
+    let mut zeroed = p.clone();
+    zeroed.proof_hash = [0u8; 32];
+    Sha256::digest(zeroed.to_canonical_bytes()).into()
+}
+
+fn content_hash_matches(p: &CapabilityProof) -> bool {
+    content_hash(p) == p.proof_hash
+}
+
+/// At most 16 delegations below the root grant: a chain of at most 17 nodes (root + 16).
 const MAX_CHAIN_DEPTH: usize = 16;
 
 /// Validate a capability proof chain from `leaf` to a root-signed grant.
@@ -30,13 +44,30 @@ const MAX_CHAIN_DEPTH: usize = 16;
 /// `min_epoch` is the caller's minimum required epoch. Every node in the chain
 /// must have `epoch >= min_epoch` (AT-3.1 fix).
 ///
+/// `now` is the current Unix time. Every node in the chain must be unexpired
+/// (`expiry >= now`): `engine::verify` only checked the LEAF, so an expired
+/// parent or root grant used to keep authorising its children. Every parent must
+/// also hold `RIGHT_DELEGATE`: a delegator without it could still delegate.
+///
+/// Every node's stored `proof_hash` must equal its content hash: the leaf's too (RT31-1), because
+/// `engine::verify` matches revocations on proof identity and the signature does not cover that field.
+///
+/// Depth: at most `MAX_CHAIN_DEPTH` = 16 delegations, i.e. at most 17 nodes including the root grant.
+/// A 17-node chain is accepted; an 18-node chain is refused.
+///
 /// Returns `Ok(())` if the chain is valid; `Err(reason)` otherwise.
 pub fn validate_chain(
     leaf: &CapabilityProof,
     all_proofs: &[CapabilityProof],
     root_key: &VerifyingKey,
     min_epoch: u64,
+    now: u64,
 ) -> Result<(), &'static str> {
+    // RT31-1: a relabelled leaf would carry an identity its signature never committed to.
+    if !content_hash_matches(leaf) {
+        return Err("leaf proof_hash does not match its content");
+    }
+
     let mut current = leaf;
     let mut depth = 0usize;
 
@@ -51,6 +82,11 @@ pub fn validate_chain(
         // valid chain link even if the leaf was reissued in a later epoch.
         if current.epoch < min_epoch {
             return Err("delegation chain node epoch predates minimum required epoch");
+        }
+
+        // Every node must be unexpired (same boundary as engine::verify: valid iff expiry >= now).
+        if current.expiry < now {
+            return Err("delegation chain node has expired");
         }
 
         let msg = current.signing_message();
@@ -71,9 +107,13 @@ pub fn validate_chain(
                     .verify(&msg, &sig)
                     .map_err(|_| "intermediate signature verification failed")?;
 
+                // The parent is the first bundle proof whose STORED id matches AND whose content really
+                // hashes to that id. `proof_hash` is an attacker-supplied field; without recomputing it a
+                // validly signed but different proof could be relabelled to stand in for the parent the
+                // child's signature committed to (the signature covers `parent_hash`, not its content).
                 let parent = all_proofs
                     .iter()
-                    .find(|p| p.proof_hash == *parent_hash)
+                    .find(|p| p.proof_hash == *parent_hash && content_hash_matches(p))
                     .ok_or("parent proof not found in bundle")?;
 
                 // Resource propagation: a delegator may only grant caps for the
@@ -101,6 +141,11 @@ pub fn validate_chain(
                     return Err("attenuation violation: child rights exceed parent");
                 }
 
+                // A parent may only delegate if it holds the delegate right itself.
+                if (parent.rights & RIGHT_DELEGATE) == 0 {
+                    return Err("delegation chain parent lacks the delegate right");
+                }
+
                 current = parent;
             }
         }
@@ -108,164 +153,5 @@ pub fn validate_chain(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tcb::types::{IssuerRef, RIGHT_READ, RIGHT_WRITE};
-    use ed25519_dalek::{SigningKey, Signer};
-    use rand_core::OsRng;
-    use sha2::{Digest, Sha256};
-
-    fn subject_id_of(sk: &SigningKey) -> [u8; 32] {
-        Sha256::digest(sk.verifying_key().to_bytes()).into()
-    }
-
-    fn make_root_proof(
-        root_sk: &SigningKey,
-        subject_id: [u8; 32],
-        resource_hash: [u8; 32],
-        rights: u64,
-        expiry: u64,
-        epoch: u64,
-    ) -> CapabilityProof {
-        let issuer_pubkey = root_sk.verifying_key().to_bytes();
-        let mut p = CapabilityProof {
-            proof_hash: [0u8; 32],
-            subject_id,
-            resource_hash,
-            rights,
-            expiry,
-            epoch,
-            issuer: IssuerRef::Root,
-            signature: [0u8; 64],
-            issuer_pubkey,
-        };
-        let msg = p.signing_message();
-        p.signature = root_sk.sign(&msg).to_bytes();
-        p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
-        p
-    }
-
-    fn make_delegated_proof(
-        delegator_sk: &SigningKey,
-        parent: &CapabilityProof,
-        subject_id: [u8; 32],
-        resource_hash: [u8; 32],
-        rights: u64,
-        expiry: u64,
-        epoch: u64,
-    ) -> CapabilityProof {
-        let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
-        let mut p = CapabilityProof {
-            proof_hash: [0u8; 32],
-            subject_id,
-            resource_hash,
-            rights,
-            expiry,
-            epoch,
-            issuer: IssuerRef::Delegated { parent_hash: parent.proof_hash },
-            signature: [0u8; 64],
-            issuer_pubkey,
-        };
-        let msg = p.signing_message();
-        p.signature = delegator_sk.sign(&msg).to_bytes();
-        p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
-        p
-    }
-
-    const RESOURCE: [u8; 32] = [0x02; 32];
-    const MIN_EPOCH: u64 = 1;
-
-    #[test]
-    fn valid_root_proof_passes() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let proof = make_root_proof(&root_sk, [1u8; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
-        assert!(validate_chain(&proof, std::slice::from_ref(&proof), &root_vk, MIN_EPOCH).is_ok());
-    }
-
-    #[test]
-    fn wrong_root_key_fails() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let other_sk = SigningKey::generate(&mut OsRng);
-        let other_vk = other_sk.verifying_key();
-        let proof = make_root_proof(&root_sk, [1u8; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
-        assert!(validate_chain(&proof, std::slice::from_ref(&proof), &other_vk, MIN_EPOCH).is_err());
-    }
-
-    #[test]
-    fn attenuation_violation_rejected() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let child_sk = SigningKey::generate(&mut OsRng);
-        // Parent grants READ to child_sk's identity.
-        let parent = make_root_proof(&root_sk, subject_id_of(&child_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
-        // Child claims READ|WRITE — attenuation violation.
-        let child = make_delegated_proof(&child_sk, &parent, [3u8; 32], RESOURCE, RIGHT_READ | RIGHT_WRITE, u64::MAX, 1);
-        let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, MIN_EPOCH);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("attenuation"));
-    }
-
-    // AT-5.1: attacker with a different key cannot forge delegation from [0xAA;32]
-    #[test]
-    fn at5_delegation_impersonation_rejected() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let attacker_sk = SigningKey::generate(&mut OsRng);
-        // Parent issued to [0xAA;32] — NOT to attacker_sk's identity.
-        let parent = make_root_proof(&root_sk, [0xAA; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
-        // Attacker signs a child claiming delegation from that parent, using their own key.
-        let fake_child = make_delegated_proof(&attacker_sk, &parent, [0x01; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
-        let result = validate_chain(&fake_child, &[parent.clone(), fake_child.clone()], &root_vk, MIN_EPOCH);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("issuer pubkey"));
-    }
-
-    // AT-3.1: intermediate node with stale epoch fails even if leaf epoch is fresh
-    #[test]
-    fn at3_1_intermediate_stale_epoch_rejected() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let delegator_sk = SigningKey::generate(&mut OsRng);
-        let next_sk = SigningKey::generate(&mut OsRng);
-        // Parent issued at epoch 0 (stale).
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, u64::MAX, 0);
-        // Child at fresh epoch — but its parent node is stale.
-        let child = make_delegated_proof(&delegator_sk, &parent, subject_id_of(&next_sk), RESOURCE, RIGHT_READ, u64::MAX, 5);
-        let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, 5);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("epoch"));
-    }
-
-    // Resource propagation: delegator cannot redirect root-granted R1 authority to R2
-    #[test]
-    fn resource_mismatch_in_delegation_rejected() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let delegator_sk = SigningKey::generate(&mut OsRng);
-        const R1: [u8; 32] = [0x11; 32];
-        const R2: [u8; 32] = [0x22; 32]; // different resource
-        // Root grants delegator access to R1.
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), R1, RIGHT_READ, u64::MAX, 1);
-        // Delegator issues child for R2 claiming parentage from R1 cap — invalid.
-        let child = make_delegated_proof(&delegator_sk, &parent, [0x01; 32], R2, RIGHT_READ, u64::MAX, 1);
-        let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, MIN_EPOCH);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("resource mismatch"));
-    }
-
-    // Valid two-level chain with proper identity binding
-    #[test]
-    fn valid_two_level_chain() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let delegator_sk = SigningKey::generate(&mut OsRng);
-        let actor = [0x01; 32];
-        // Parent granted to delegator_sk's identity.
-        let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
-        // delegator_sk issues to actor.
-        let child = make_delegated_proof(&delegator_sk, &parent, actor, RESOURCE, RIGHT_READ, u64::MAX, 1);
-        let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, MIN_EPOCH);
-        assert!(result.is_ok());
-    }
-}
+#[path = "dag_tests.rs"]
+mod tests;
