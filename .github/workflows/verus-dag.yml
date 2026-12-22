@@ -41,6 +41,7 @@ jobs:
           grep -E "verification results:: [0-9]+ verified, 0 errors" verus.log | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Erasure check - the normal build of the SAME commit passes its tests
         working-directory: authgate-kernel
+        shell: bash -eo pipefail {0}
         run: cargo test --lib --no-default-features --locked 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Trusted-base audit (only the crypto stand-ins may be external_body / uninterp / assume_specification)
         run: |
