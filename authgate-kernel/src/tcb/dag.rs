@@ -20,15 +20,20 @@ use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use sha2::{Digest, Sha256};
 use crate::tcb::types::{CapabilityProof, IssuerRef, RIGHT_DELEGATE};
 
-/// Does `p.proof_hash` equal the hash of `p`'s content? Every producer computes it as
-/// SHA-256(canonical bytes) with `proof_hash` zeroed at that moment, so we recompute exactly that.
-fn content_hash_matches(p: &CapabilityProof) -> bool {
+/// A proof's identity, DERIVED from its content: SHA-256(canonical bytes) with `proof_hash` zeroed,
+/// exactly as every producer computes it. The stored `proof_hash` is not signed, so it is never
+/// trusted as an identity (parent lookup, revocation lookup) without comparing it to this.
+pub(crate) fn content_hash(p: &CapabilityProof) -> [u8; 32] {
     let mut zeroed = p.clone();
     zeroed.proof_hash = [0u8; 32];
-    let h: [u8; 32] = Sha256::digest(zeroed.to_canonical_bytes()).into();
-    h == p.proof_hash
+    Sha256::digest(zeroed.to_canonical_bytes()).into()
 }
 
+fn content_hash_matches(p: &CapabilityProof) -> bool {
+    content_hash(p) == p.proof_hash
+}
+
+/// At most 16 delegations below the root grant: a chain of at most 17 nodes (root + 16).
 const MAX_CHAIN_DEPTH: usize = 16;
 
 /// Validate a capability proof chain from `leaf` to a root-signed grant.
@@ -44,6 +49,12 @@ const MAX_CHAIN_DEPTH: usize = 16;
 /// parent or root grant used to keep authorising its children. Every parent must
 /// also hold `RIGHT_DELEGATE`: a delegator without it could still delegate.
 ///
+/// Every node's stored `proof_hash` must equal its content hash: the leaf's too (RT31-1), because
+/// `engine::verify` matches revocations on proof identity and the signature does not cover that field.
+///
+/// Depth: at most `MAX_CHAIN_DEPTH` = 16 delegations, i.e. at most 17 nodes including the root grant.
+/// A 17-node chain is accepted; an 18-node chain is refused.
+///
 /// Returns `Ok(())` if the chain is valid; `Err(reason)` otherwise.
 pub fn validate_chain(
     leaf: &CapabilityProof,
@@ -52,6 +63,11 @@ pub fn validate_chain(
     min_epoch: u64,
     now: u64,
 ) -> Result<(), &'static str> {
+    // RT31-1: a relabelled leaf would carry an identity its signature never committed to.
+    if !content_hash_matches(leaf) {
+        return Err("leaf proof_hash does not match its content");
+    }
+
     let mut current = leaf;
     let mut depth = 0usize;
 

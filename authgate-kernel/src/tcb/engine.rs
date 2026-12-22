@@ -16,8 +16,8 @@
 
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
-use crate::tcb::types::{CanonicalAction, Decision, RevocationProof};
-use crate::tcb::dag::validate_chain;
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof};
+use crate::tcb::dag::{content_hash, validate_chain};
 
 /// Verify an action. Stateless — no global state, no side effects.
 ///
@@ -92,15 +92,8 @@ pub(crate) fn verify(
     // An invalid signature is silently ignored — attackers cannot forge a
     // revocation of a valid capability, nor can they deny service by injecting
     // garbage revocation proofs (those are simply skipped).
-    for rev in &action.revocation_proofs {
-        if !verify_revocation_sig(rev, root_key) {
-            continue;
-        }
-        for cap in &action.capability_proofs {
-            if cap.proof_hash == rev.target_proof_hash {
-                return Decision::Deny { reason: "capability has been explicitly revoked" };
-            }
-        }
+    if any_cap_revoked(&action.capability_proofs, &action.revocation_proofs, root_key) {
+        return Decision::Deny { reason: "capability has been explicitly revoked" };
     }
 
     // ── Layer 4: Consent gate ─────────────────────────────────────────────────
@@ -127,6 +120,14 @@ pub(crate) fn verify(
     }
 
     Decision::Permit
+}
+
+/// RT31-1: revocations match the proof's identity DERIVED from its content, never the stored,
+/// unsigned `proof_hash` (overwriting that field used to evade a revocation).
+fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key: &VerifyingKey) -> bool {
+    revs.iter()
+        .filter(|r| verify_revocation_sig(r, root_key))
+        .any(|r| caps.iter().any(|c| content_hash(c) == r.target_proof_hash))
 }
 
 fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
@@ -252,6 +253,26 @@ mod tests {
             verify(&action, &root_vk, 1000),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
+    }
+
+    /// RT31-1 (Layer 3 alone): a root-signed revocation matches the proof's DERIVED identity, so a
+    /// copy whose stored `proof_hash` was overwritten is still revoked. Independent of the leaf check
+    /// in `validate_chain`, which is the other half of the fix.
+    #[test]
+    fn revocation_matches_content_hash_not_stored_proof_hash() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let cap = build_root_proof(&root_sk, [1u8; 32], [2u8; 32], RIGHT_READ, u64::MAX, 1);
+        let mut rev = RevocationProof { target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
+        rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
+        let mut relabelled = cap.clone();
+        relabelled.proof_hash = [0xEE; 32];
+        let vk = root_sk.verifying_key();
+        assert!(any_cap_revoked(&[cap], std::slice::from_ref(&rev), &vk));
+        assert!(any_cap_revoked(&[relabelled.clone()], std::slice::from_ref(&rev), &vk));
+        // A revocation naming only the forged label revokes nothing: the label is not an identity.
+        let mut by_label = RevocationProof { target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
+        by_label.signature = root_sk.sign(&by_label.signing_message()).to_bytes();
+        assert!(!any_cap_revoked(&[relabelled], &[by_label], &vk));
     }
 
     #[test]
