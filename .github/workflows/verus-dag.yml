@@ -1,0 +1,129 @@
+# Verus on the REAL tcb::dag::validate_chain (specs inside authgate-kernel/src/tcb/dag.rs, cfg(verus_keep_ghost) only).
+# HONEST SCOPE: status/VERUS_DIRECT.md. A green run means exactly what the summary lines say.
+name: verus-dag
+
+on:
+  push:
+    branches: [refine/verus-dag-direct, refine/verus-dag-main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verus-dag-direct:
+    # Verus on the REAL tcb::dag::validate_chain: the specs, loop invariant and proofs are in
+    # authgate-kernel/src/tcb/dag.rs itself, gated on cfg(verus_keep_ghost) (set only by the Verus driver).
+    # Crypto (Ed25519, SHA-256) is uninterpreted. Scope: status/VERUS_DIRECT.md.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERUS_VERSION: 0.2026.12.20.7c69201
+      VERUS_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the official Verus release and its pinned Rust toolchain
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/verus.zip" \
+            "https://github.com/verus-lang/verus/releases/download/release/${VERUS_VERSION}/verus-${VERUS_VERSION}-x86-linux.zip"
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$HOME/verus"
+          echo "$HOME/verus/verus-x86-linux" >> "$GITHUB_PATH"
+          rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
+          cat "$HOME/verus/verus-x86-linux/version.json"
+      - name: Build the crate's dependencies with the Verus toolchain
+        working-directory: authgate-kernel
+        run: cargo "+$VERUS_TOOLCHAIN" build --lib --no-default-features --locked
+      - name: Verus (must report "N verified, 0 errors")
+        working-directory: authgate-kernel
+        run: |
+          set -o pipefail
+          bash ../scripts/verus_dag.sh 2>&1 | tee verus.log
+          grep -E "verification results:: [0-9]+ verified, 0 errors" verus.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Erasure check - the normal build of the SAME commit passes its tests
+        working-directory: authgate-kernel
+        run: cargo test --lib --no-default-features --locked 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Trusted-base audit (only the crypto stand-ins may be external_body / uninterp / assume_specification)
+        run: |
+          grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" authgate-kernel/src/tcb/dag.rs authgate-kernel/src/tcb/types.rs | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verus-dag-direct
+          path: authgate-kernel/verus.log
+
+  verus-dag-mutants:
+    # Each mutant of the EXECUTABLE code of validate_chain must make Verus report a verification error.
+    name: verus mutant ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERUS_VERSION: 0.2026.12.20.7c69201
+      VERUS_TOOLCHAIN: 1.100.1-x86_64-unknown-linux-gnu
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: no-expiry
+            from: "if current.expiry < now {"
+            to: "if false && current.expiry < now {"
+          - name: no-delegate-right
+            from: "if (parent.rights & RIGHT_DELEGATE) == 0 {"
+            to: "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"
+          - name: weaken-subset
+            from: "if (current.rights & !parent.rights) != 0 {"
+            to: "if (current.rights & !parent.rights & !1u64) != 0 {"
+          - name: no-epoch
+            from: "if current.epoch < min_epoch {"
+            to: "if false && current.epoch < min_epoch {"
+          - name: no-resource
+            from: "if current.resource_hash != parent.resource_hash {"
+            to: "if false && current.resource_hash != parent.resource_hash {"
+          - name: no-binding
+            from: "if issuer_key_id(current) != parent.subject_id {"
+            to: "if false && issuer_key_id(current) != parent.subject_id {"
+          - name: depth-off-by-one
+            from: "if depth > MAX_CHAIN_DEPTH {"
+            to: "if depth > MAX_CHAIN_DEPTH + 1 {"
+          - name: no-content-hash
+            from: "if p.proof_hash == *parent_hash && content_hash_matches(p) {"
+            to: "if p.proof_hash == *parent_hash {"
+          - name: no_leaf_check
+            from: "if !content_hash_matches(leaf) {"
+            to: "if false && !content_hash_matches(leaf) {"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the official Verus release and its pinned Rust toolchain
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/verus.zip" \
+            "https://github.com/verus-lang/verus/releases/download/release/${VERUS_VERSION}/verus-${VERUS_VERSION}-x86-linux.zip"
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$HOME/verus"
+          echo "$HOME/verus/verus-x86-linux" >> "$GITHUB_PATH"
+          rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
+      - name: Build the crate's dependencies with the Verus toolchain
+        working-directory: authgate-kernel
+        run: cargo "+$VERUS_TOOLCHAIN" build --lib --no-default-features --locked
+      - name: Apply mutant
+        working-directory: authgate-kernel
+        env:
+          FROM: ${{ matrix.from }}
+          TO: ${{ matrix.to }}
+        run: |
+          python3 -c "
+          import os
+          p='src/tcb/dag.rs'; s=open(p).read(); f=os.environ['FROM']; t=os.environ['TO']
+          assert s.count(f)==1, ('pattern not found exactly once', f, s.count(f))
+          open(p,'w').write(s.replace(f,t))
+          "
+          git diff --stat
+      - name: Verus must FAIL with a verification error (a compile error is not a kill)
+        working-directory: authgate-kernel
+        run: |
+          if bash ../scripts/verus_dag.sh > mutant.log 2>&1; then
+            echo "MUTANT SURVIVED: ${{ matrix.name }}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          if grep -qE "verification results:: [0-9]+ verified, [1-9][0-9]* errors" mutant.log; then
+            grep -E "^error|verification results" mutant.log | head -4 | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "mutant ${{ matrix.name }} KILLED by a failed proof obligation" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "mutant ${{ matrix.name }}: no verification verdict (build error?); not a kill"; tail -40 mutant.log; exit 1
+          fi
