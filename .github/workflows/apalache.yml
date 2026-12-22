@@ -1,0 +1,68 @@
+name: Apalache (symbolic model checking)
+
+# Symbolic checking of the AuthGateV3 TLA+ model with Apalache (SMT-based), on top of
+# TLC's explicit-state run in formal.yml: every trace of APA_LENGTH steps with logs of
+# any size (TLC: one-entry log), and an inductive invariant (unbounded for the instance).
+# scripts/apalache/run.sh also runs witness queries and violated-invariant fixtures that
+# MUST fail; a skipped or errored check fails the gate.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  APALACHE_VERSION: "0.63.0"
+  APALACHE_SHA256: "a756e96af249bf33cd7629667a49472cb26ac8227c48583da139b414834d59df"
+  APA_LENGTH: "10"
+
+jobs:
+  apalache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Java 21 (Apalache 0.63 needs class file 65)
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: temurin
+
+      - name: Download Apalache (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/apalache.tgz" \
+            "https://github.com/apalache-mc/apalache/releases/download/v${APALACHE_VERSION}/apalache-${APALACHE_VERSION}.tgz"
+          echo "${APALACHE_SHA256}  $RUNNER_TEMP/apalache.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/apalache.tgz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/apalache-${APALACHE_VERSION}/bin/apalache-mc" version | tee /dev/stderr \
+            | grep -q "${APALACHE_VERSION}"
+
+      - name: Apalache gate (bounded, inductive, witnesses, fixtures)
+        env:
+          JVM_ARGS: "-Xmx6g"
+          APALACHE_LOGS: ${{ runner.temp }}/apalache-logs
+        run: bash scripts/apalache/run.sh "$RUNNER_TEMP/apalache-${APALACHE_VERSION}/bin/apalache-mc" "$APA_LENGTH"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apalache-logs
+          path: ${{ runner.temp }}/apalache-logs
+          if-no-files-found: error
+
+  verdict:
+    name: Apalache verdict
+    needs: [apalache]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All Apalache checks passed
+        run: |
+          echo "apalache: ${{ needs.apalache.result }}"
+          test "${{ needs.apalache.result }}" = "success"

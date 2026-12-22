@@ -1,0 +1,113 @@
+name: SMT (Z3) authority model
+
+# formal/smt/authority_smt.py is an independent Z3 model of the delegation rules (from the
+# design docs, not the Rust). Gates:
+#   model         safety negations UNSAT, witnesses SAT, rule-dropping mutants SAT
+#   self-test     the same run against a model WITHOUT the subset rule must exit 1
+#   differential  solver-sampled chains through the real validate_chain: verdicts agree,
+#                 on the committed sample file AND on a fresh file with a new seed
+#   diff-selftest a sample file with every verdict flipped must make the test fail
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install z3-solver (pinned, hash-checked)
+        run: pip install --require-hashes --no-deps -r formal/smt/requirements.txt
+      - name: Safety, witnesses and mutation checks
+        run: python formal/smt/authority_smt.py
+      - name: Fresh differential samples (new seed every run)
+        run: |
+          python formal/smt/authority_smt.py --skip-checks --emit-samples 240 \
+            --seed "${{ github.run_id }}" --out "$RUNNER_TEMP/fresh_samples.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fresh-samples
+          path: ${{ runner.temp }}/fresh_samples.json
+          if-no-files-found: error
+
+  model-selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes --no-deps -r formal/smt/requirements.txt
+      - name: A model without the subset rule MUST fail the gate
+        run: |
+          set +e
+          python formal/smt/authority_smt.py --break-rule subset | tee "$RUNNER_TEMP/selftest.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "exit code: $rc"
+          test "$rc" -eq 1
+          grep -q "FAIL\] attenuation" "$RUNNER_TEMP/selftest.log"
+          grep -q "EXPECTATION FAILED" "$RUNNER_TEMP/selftest.log"
+
+  differential:
+    needs: [model]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: authgate-kernel
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - uses: actions/download-artifact@v4
+        with:
+          name: fresh-samples
+          path: ${{ runner.temp }}
+      - name: Committed samples through the real validate_chain
+        run: cargo test --locked --no-default-features --test smt_differential -- --nocapture
+      - name: Fresh samples through the real validate_chain
+        env:
+          SMT_DIFF_SAMPLES: ${{ runner.temp }}/fresh_samples.json
+        run: cargo test --locked --no-default-features --test smt_differential -- --nocapture
+      - name: Self-test - flipped verdicts MUST make the differential test fail
+        run: |
+          python3 - "$RUNNER_TEMP/fresh_samples.json" "$RUNNER_TEMP/flipped.json" <<'EOF'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          for s in d["samples"]:
+              s["expected_accept"] = not s["expected_accept"]
+          json.dump(d, open(sys.argv[2], "w"))
+          EOF
+          set +e
+          SMT_DIFF_SAMPLES="$RUNNER_TEMP/flipped.json" \
+            cargo test --locked --no-default-features --test smt_differential 2>&1 | tee "$RUNNER_TEMP/flip.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "exit code: $rc"
+          test "$rc" -ne 0
+          grep -q "240 verdict mismatches" "$RUNNER_TEMP/flip.log"
+
+  verdict:
+    name: SMT verdict
+    needs: [model, model-selftest, differential]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          echo "model=${{ needs.model.result }} selftest=${{ needs.model-selftest.result }} differential=${{ needs.differential.result }}"
+          test "${{ needs.model.result }}" = success
+          test "${{ needs.model-selftest.result }}" = success
+          test "${{ needs.differential.result }}" = success

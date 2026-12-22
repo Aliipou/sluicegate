@@ -1,0 +1,4 @@
+# cargo-mutants allowlist (scripts/mutants/gate.py). Starts EMPTY.
+# One entry per line:  <file>: <mutation description>  |  <written justification>
+# (the mutant name as cargo-mutants prints it, without :line:col). A missed or timed-out
+# mutant not listed here fails .github/workflows/mutants.yml; a stale entry fails it too.
