@@ -2,7 +2,9 @@
 
 **A small, deterministic gate that decides whether an action is covered by a valid, signed capability.**
 
-Give it an action and a set of signed proofs. It returns `Permit` or `Deny`. Same inputs, same answer. No LLM calls, no scores, no network.
+Sluicegate is the authority kernel of a security infrastructure for AI agents. Give it an action and a set of signed proofs. It returns `Permit` or `Deny`. Same inputs, same answer. No LLM calls, no scores, no network. Delegation can only narrow rights, never widen them, and one epoch bump revokes a whole cohort.
+
+**How it fits the stack:** Freedom Theory → [FDK](https://github.com/Aliipou/freedom-decision-kernel) (legitimacy) → **Sluicegate (authority kernel)** → [Decision OS](https://github.com/Aliipou/decision-os) (signed decisions, PEP, gateway) → audit. The [Theory of Freedom](https://github.com/Aliipou/freedom-theory) is by **Mohammad Ali Jannat Khah Doust** (CC BY 4.0). The software is engineered by Ali Pourrahim.
 
 [![CI](https://github.com/Aliipou/sluicegate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Aliipou/sluicegate/actions)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -118,27 +120,26 @@ print(verifier.verify(Action("read-sales", actor=bot, resources_read=[data])).su
 
 ## What is verified
 
-Three layers, each with a different strength. None of them is a full proof of the Rust code.
+**A proof is valid only for the exact implementation and assumptions it covers.**
 
-| Layer | What it covers | Status |
+What runs on `main` today, with runs you can open (`gh run view <id> -R Aliipou/sluicegate`):
+
+| Check | Scope | Evidence |
 |---|---|---|
-| Rust tests | Kernel behaviour | 301 library tests pass (`cargo test`) |
-| Kani | Bounded model checking of Rust properties, such as determinism and attenuation | Harnesses in [`formal/`](formal/) |
-| TLA+ / TLC | Safety of the abstract state machine | Bounded model check, run in CI |
-| Lean 4 | Abstract models of the gate | Two packages, below |
+| Rust library tests | Kernel behaviour, including the TCB in `authgate-kernel/src/tcb/` | CI [49628603623](https://github.com/Aliipou/sluicegate/actions/runs/49628603623), TCB suite [49628603667](https://github.com/Aliipou/sluicegate/actions/runs/49628603667) @ `811abdd8`: success |
+| Sandbox enforcement | WASM executor limited to the permitted rights | [49628603650](https://github.com/Aliipou/sluicegate/actions/runs/49628603650) @ `811abdd8`: success |
+| Lean 4 + axiom guard | Abstract models of the gate (below) | Formal verification [43660186609](https://github.com/Aliipou/sluicegate/actions/runs/43660186609) @ `c731f31e`: success |
+| TLA+ / TLC | Abstract state machine, bounded (`Len(audit_log) <= 1`) | same run. The CI pass condition is weak: it accepts any "distinct states" line (tracked as OR-2 in decision-os `spec/KNOWN_GAPS.md`). |
+| Kani | Harnesses exist in `formal/kani/` and `src/kani_proofs.rs` | **Not run by any workflow on `main`.** `formal/kani/prop_chain.rs` does not call `validate_chain`, so it says nothing about `dag.rs`. Correction of older wording: PR [#27](https://github.com/Aliipou/sluicegate/pull/27). |
 
-**Lean 4.** The axiom guard (`formal/lean4/run_axiom_guard.sh`) checks every theorem constant. Current result:
+**Lean 4.** The axiom guard (`formal/lean4/run_axiom_guard.sh`) checks every theorem constant:
 
 | Package | Theorems checked | Declared axioms | Violations |
 |---|---|---|---|
 | `FreedomKernel` | 152 | 0 | 0 |
 | `Authgate` | 19 | 0 | 0 |
 
-The guard counts theorem constants, including Lean-generated helper lemmas, so these are not counts of hand-written theorems. It fails the build on `sorry`, extra axioms, and three kinds of empty proof:
-
-- **VACUOUS-THM:** the conclusion is true for any input.
-- **RESTATED:** the proof just returns its own hypothesis.
-- **TAUTOLOGY:** the statement is `x = x` or similar.
+The guard counts theorem constants, including Lean-generated helper lemmas, so these are not counts of hand-written theorems. It fails the build on `sorry`, extra axioms, and three kinds of empty proof: a conclusion true for any input (VACUOUS-THM), a proof that returns its own hypothesis (RESTATED), and `x = x` (TAUTOLOGY).
 
 What the Lean models cover:
 
@@ -148,14 +149,54 @@ What the Lean models cover:
 - `Temporal.lean`: information-flow control over a plan. Data read at one step is never written to a lower-labelled resource later. Unknown labels fail closed.
 - `TCB.lean`: the forbidden-flag and human-ownership rules of the verifier core.
 
-Limits you should know about:
+### Results beyond `main`
 
-- The Lean results are about abstract models. The link from those models to the signed-token Rust code is not formalised.
-- Determinism of `verify` is checked by Kani, not Lean.
+These are real results. They are not on `main` yet, and each one says what it covers.
+
+- **Verus** (PR [#20](https://github.com/Aliipou/sluicegate/pull/20), `status/T9.md`): "9 verified, 0 errors" (Verus 0.2026.11.02, local WSL run). Each recorded mutant of the walk fails verification ("8 verified, 1 errors"). Scope: a hand copy of the chain walk, with the check set from before the 2026-11-22 rules (per-node expiry and the parent's delegate right). Not run in CI.
+- **TLC at bound 3** (PR [#19](https://github.com/Aliipou/sluicegate/pull/19)): 3,572,640 distinct states, depth 11, "No error has been found" (local log).
+- **TLA+ trace validation** (PR [#24](https://github.com/Aliipou/sluicegate/pull/24)): 238 of 238 traces of the Rust gate accepted by the model. This is validation, not a refinement proof.
+- **Signature model** (PR [#23](https://github.com/Aliipou/sluicegate/pull/23)): an explicit `ed25519_euf_cma` axiom, and "a signed chain implies an abstract chain" at model level.
+- **Private verification lab** (on a copy of this kernel): Rocq/Iris models of the chain walk, machine-checked with `sig_ok` as the only assumption; Lean models of the engine and consent layers; Kani on the real `dag.rs` (bounded, stubbed crypto); and a differential test of the real `validate_chain` against the model (about 180k cases agree). Results are recorded in the lab's status notes; they are not reproducible from this repository yet.
+- **Stack composition (in review).** The Decision OS end-to-end theorem `no_unauthorized_effect` takes its authority obligation from the Lean chain model `ChainBundle.chainOk_sound`, which has the current rules. The discharge was checked locally with Lean 4.14.
+
+### Per-layer status
+
+The three columns are independent. MODEL_PROVED: a Lean (or Rocq) model meets the property. IMPLEMENTATION_REFINED: the Rust code is proved to refine that model. END_TO_END_COMPOSED: the property is plugged into the proved stack theorem.
+
+| Layer | MODEL_PROVED | IMPLEMENTATION_REFINED | END_TO_END_COMPOSED | Evidence |
+|---|---|---|---|---|
+| Delegation chain (`dag.rs::validate_chain`) | yes: `Chain.lean` on `main` (old rules); bundle model with current rules in the lab | Verus directly on the shipped `dag.rs` with the real crypto crates: **14 verified, 0 errors**, 7/7 mutants killed (CI, branch `refine/verus-dag-direct`). Aeneas refinement in progress. | yes (PR #31, merged) | run 43660186609; PR #20; lab notes |
+| Verdict composition | yes: `Composition.lean` | no | covered by the Decision OS PEP model | run 43660186609 |
+| Multi-agent attenuation | yes: `MultiAgent.lean` | no | no | run 43660186609 |
+| Information flow over a plan | yes: `Temporal.lean` | no | no | run 43660186609 |
+| Signatures (Ed25519) | axiom only (PR #23, unmerged) | no | named hypothesis (EUF-CMA) | PR #23 |
+| Gate state machine | bounded TLC (CI at bound 1; bound 3 on PR #19) | no (trace validation only, PR #24) | no | run 43660186609; PRs #19, #24 |
+
+### The parent-binding fix: found by the lab, fixed on `main`
+
+The verification lab's differential test found a real issue in `dag.rs`. On `main`, `validate_chain` finds a parent by its stored `proof_hash` (`dag.rs` line 76) and never recomputes it. A bundle can therefore carry a relabelled proof, a tampered proof that keeps its old id, or a duplicate placed first to shadow the genuine parent. The lab fixed it: a parent must also match its recomputed content hash (`content_hash_matches`). Three new unit tests fail without the fix and pass with it. The lab also requires every node to be unexpired and every parent to hold the delegate right (rules R1/R2 of 2026-11-22).
+
+**Fixed on `main` by PR [#31](https://github.com/Aliipou/sluicegate/pull/31)**, after a red-team round that found one more case (a relabelled leaf could dodge revocation; now the leaf's hash is recomputed too) and an independent verifier approval. The exploit tests fail on the old code and pass on the fix, and all CI checks passed. This is the verification process doing its job: a model-based test on the real function found a gap that unit tests had missed.
+
+### Limits
+
+- The Lean and Rocq results are about models. No refinement proof links them to the Rust code yet.
 - There is no refinement proof from TLA+ to Rust.
+- The Kani harnesses on `main` are not run in CI (see above).
 
 Details and the full gap list: [formal/README.md](formal/README.md), [formal/INCOMPLETENESS.md](formal/INCOMPLETENESS.md).
 
+## Known limitations and trusted base
+
+The claims rest on the following. Naming them is what makes the claims checkable.
+
+- **Cryptography:** Ed25519 unforgeability (EUF-CMA) and SHA-256 collision resistance.
+- **Trust root:** the root key is assumed honest and safely held.
+- **OS kernel:** process isolation, and on Linux the seccomp filter. The gate cannot stop an action that bypasses it; that needs the OS-level boundary in Decision OS, which is in progress.
+- **Compiler and runtime:** rustc/LLVM, and wasmtime for the sandbox (RUSTSEC-2026-0620 is time-boxed in `deny.toml`, not fixed).
+- **Proof tools:** the Lean kernel, TLC, and for the lab results Rocq, Verus/Z3 and Kani/CBMC.
+- **Clock:** supplied by the caller.
 ## What it does not do
 
 | Not this | Why |
