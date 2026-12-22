@@ -77,7 +77,11 @@ fn delegated_cap(
 }
 
 fn revocation(root: &SigningKey, target: [u8; 32]) -> RevocationProof {
-    let mut r = RevocationProof { target_proof_hash: target, revoked_at: NOW - 10, signature: [0u8; 64] };
+    let mut r = RevocationProof {
+        target_proof_hash: target,
+        revoked_at: NOW - 10,
+        signature: [0u8; 64],
+    };
     r.signature = root.sign(&r.signing_message()).to_bytes();
     r
 }
@@ -118,7 +122,12 @@ fn a_relabelled_parent_is_not_accepted() {
     let d = key();
     let actor = key();
     let p1 = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, FAR);
-    let p2 = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, FAR);
+    let p2 = root_cap(
+        &root,
+        sid(&d),
+        RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE,
+        FAR,
+    );
     let rev_p2 = revocation(&root, p2.proof_hash);
     let child = delegated_cap(&d, p1.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
     let gate = CallGate::new(root.verifying_key());
@@ -126,17 +135,44 @@ fn a_relabelled_parent_is_not_accepted() {
     // Control: honest use of p2 is denied (revoked); honest use of p1 for WRITE is denied (attenuation).
     let honest_p2_child = delegated_cap(&d, p2.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
     assert!(!gate
-        .execute(&action(sid(&actor), RIGHT_WRITE, vec![p2.clone(), honest_p2_child], vec![rev_p2.clone()]), NOW)
+        .execute(
+            &action(
+                sid(&actor),
+                RIGHT_WRITE,
+                vec![p2.clone(), honest_p2_child],
+                vec![rev_p2.clone()]
+            ),
+            NOW
+        )
         .is_permit());
     assert!(!gate
-        .execute(&action(sid(&actor), RIGHT_WRITE, vec![p1.clone(), child.clone()], vec![rev_p2.clone()]), NOW)
+        .execute(
+            &action(
+                sid(&actor),
+                RIGHT_WRITE,
+                vec![p1.clone(), child.clone()],
+                vec![rev_p2.clone()]
+            ),
+            NOW
+        )
         .is_permit());
 
     // Exploit: p2 relabelled with p1's id.
     let mut relabelled = p2.clone();
     relabelled.proof_hash = p1.proof_hash;
-    let d_ = gate.execute(&action(sid(&actor), RIGHT_WRITE, vec![relabelled, child], vec![rev_p2]), NOW);
-    assert!(!d_.is_permit(), "relabelled (revoked) parent was accepted: {d_:?}");
+    let d_ = gate.execute(
+        &action(
+            sid(&actor),
+            RIGHT_WRITE,
+            vec![relabelled, child],
+            vec![rev_p2],
+        ),
+        NOW,
+    );
+    assert!(
+        !d_.is_permit(),
+        "relabelled (revoked) parent was accepted: {d_:?}"
+    );
 }
 
 /// (b) Shadowed parent: two bundle entries claim the same hash H(p1). The genuine p1 (READ|DELEGATE)
@@ -148,13 +184,24 @@ fn b_shadowing_entry_with_the_same_claimed_hash_is_not_used() {
     let d = key();
     let actor = key();
     let p1 = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, FAR);
-    let p2 = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, FAR);
+    let p2 = root_cap(
+        &root,
+        sid(&d),
+        RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE,
+        FAR,
+    );
     let child = delegated_cap(&d, p1.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
     let mut shadow = p2;
     shadow.proof_hash = p1.proof_hash;
     let gate = CallGate::new(root.verifying_key());
-    let d_ = gate.execute(&action(sid(&actor), RIGHT_WRITE, vec![shadow, p1, child], vec![]), NOW);
-    assert!(!d_.is_permit(), "shadowing entry stood in for the genuine parent: {d_:?}");
+    let d_ = gate.execute(
+        &action(sid(&actor), RIGHT_WRITE, vec![shadow, p1, child], vec![]),
+        NOW,
+    );
+    assert!(
+        !d_.is_permit(),
+        "shadowing entry stood in for the genuine parent: {d_:?}"
+    );
 }
 
 /// (c) R1: an EXPIRED intermediate node. The root grant to D expired before `now`; D's child to the
@@ -167,8 +214,14 @@ fn c_expired_intermediate_node_is_rejected() {
     let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW - 1);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, FAR);
     let gate = CallGate::new(root.verifying_key());
-    let d_ = gate.execute(&action(sid(&actor), RIGHT_READ, vec![p, child], vec![]), NOW);
-    assert!(!d_.is_permit(), "expired parent still authorised its child: {d_:?}");
+    let d_ = gate.execute(
+        &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),
+        NOW,
+    );
+    assert!(
+        !d_.is_permit(),
+        "expired parent still authorised its child: {d_:?}"
+    );
 }
 
 /// (d) R2: a parent WITHOUT `RIGHT_DELEGATE`. Root grants D only READ; D delegates READ to the actor.
@@ -181,8 +234,14 @@ fn d_parent_without_delegate_right_cannot_delegate() {
     let p = root_cap(&root, sid(&d), RIGHT_READ, FAR);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, FAR);
     let gate = CallGate::new(root.verifying_key());
-    let d_ = gate.execute(&action(sid(&actor), RIGHT_READ, vec![p, child], vec![]), NOW);
-    assert!(!d_.is_permit(), "parent lacking RIGHT_DELEGATE delegated: {d_:?}");
+    let d_ = gate.execute(
+        &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),
+        NOW,
+    );
+    assert!(
+        !d_.is_permit(),
+        "parent lacking RIGHT_DELEGATE delegated: {d_:?}"
+    );
 }
 
 /// Positive control: an honest two-level chain (parent holds DELEGATE, all unexpired) is permitted,
@@ -195,5 +254,11 @@ fn control_honest_chain_is_permitted() {
     let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, NOW);
     let gate = CallGate::new(root.verifying_key());
-    assert_eq!(gate.execute(&action(sid(&actor), RIGHT_READ, vec![p, child], vec![]), NOW), Decision::Permit);
+    assert_eq!(
+        gate.execute(
+            &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),
+            NOW
+        ),
+        Decision::Permit
+    );
 }
