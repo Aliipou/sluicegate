@@ -1,0 +1,12 @@
+# Pinned TLC model configs, enforced by scripts/proof-gates/tlc-gate.sh before TLC runs.
+# "<SPEC> INVARIANT <names...>", "<SPEC> PROPERTY <names...>", "<SPEC> CHECK_DEADLOCK FALSE",
+# "<SPEC> MIN_STATES <N>". The .cfg's INVARIANT and PROPERTY names must equal these lists
+# exactly; deadlock checking may be off only if pinned; the run must reach MIN_STATES
+# distinct states. Changing a line is a reviewed change (CODEOWNERS).
+#
+# formal/MC_AuthGateV3.cfg: safety-only, bound Len(audit_log) <= 1.
+MC_AuthGateV3 INVARIANT TypeInvariant EpochSafety IdentityBinding Attenuation RevocationSafety ResourceBinding ChainEpoch ChainComplete BigSafety PermitSoundness
+MC_AuthGateV3 PROPERTY
+# The kernel state machine has deliberately non-terminating loops (see the .cfg comment).
+MC_AuthGateV3 CHECK_DEADLOCK FALSE
+MC_AuthGateV3 MIN_STATES 4227
