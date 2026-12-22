@@ -28,6 +28,7 @@ for name, frm, to in MUTANTS:
     assert src.count(frm) == 1, (name, src.count(frm))
     d = os.path.join(OUT, name); os.makedirs(d, exist_ok=True)
     open(os.path.join(d, "dag.rs"), "w", encoding="utf-8", newline="\n").write(src.replace(frm, to))
+    shutil.copy(os.path.join(os.path.dirname(SRC), "dag_spec.rs"), d)  # ghost module, mounted by dag.rs via #[path]
     lib = open(os.path.join(HERE, "lib.rs"), encoding="utf-8").read()
     lib = lib.replace('#[path = "../../../authgate-kernel/src/tcb/dag.rs"]', '#[path = "%s"]' % os.path.join(d, "dag.rs").replace("\\", "/"))
     lib = lib.replace('#[path = "../../../authgate-kernel/src/tcb/types.rs"]', '#[path = "%s"]' % os.path.join(REPO, "authgate-kernel/src/tcb/types.rs").replace("\\", "/"))

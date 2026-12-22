@@ -20,6 +20,13 @@ fn sign_and_hash(sk: &SigningKey, mut p: CapabilityProof) -> CapabilityProof {
     p
 }
 
+/// After a deliberate perturbation, make the stored id the content hash again, so the perturbation is seen by the
+/// signature / key checks rather than by the (earlier) content-hash checks.
+fn rehash(p: &mut CapabilityProof) {
+    p.proof_hash = [0u8; 32];
+    p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
+}
+
 fn make_root_proof(sk: &SigningKey, subject_id: [u8; 32], resource_hash: [u8; 32], rights: u64, expiry: u64, epoch: u64) -> CapabilityProof {
     sign_and_hash(sk, CapabilityProof {
         proof_hash: [0u8; 32], subject_id, resource_hash, rights, expiry, epoch,
@@ -177,7 +184,7 @@ fn scenario(rng: &mut Rng) -> (CapabilityProof, Vec<CapabilityProof>, ed25519_da
     let rights0 = pick_rights(rng);
     let mut root = make_root_proof(root_sk, subject_id_of(&keys[holder]), resource, rights0,
         if !clean && rng.chance(10) { NOW - 1 } else { NOW + rng.below(3) }, if clean { 2 } else { rng.below(3) });
-    if !clean && rng.chance(5) { root.signature[0] ^= 1; }
+    if !clean && rng.chance(5) { root.signature[0] ^= 1; rehash(&mut root); }
     chain.push(root);
     for _ in 1..len {
         let parent = chain.last().unwrap().clone();
@@ -187,8 +194,8 @@ fn scenario(rng: &mut Rng) -> (CapabilityProof, Vec<CapabilityProof>, ed25519_da
         let res = if !clean && rng.chance(5) { [0x03; 32] } else { resource };
         let mut c = make_delegated_proof(&keys[signer], &parent, subject_id_of(&keys[next_holder]), res, rights,
             if !clean && rng.chance(8) { NOW - 1 } else { NOW + rng.below(3) }, if clean { 2 } else { rng.below(3) });
-        if !clean && rng.chance(4) { c.signature[1] ^= 1; }
-        if !clean && rng.chance(3) { c.issuer_pubkey = malformed_key(); }
+        if !clean && rng.chance(4) { c.signature[1] ^= 1; rehash(&mut c); }
+        if !clean && rng.chance(3) { c.issuer_pubkey = malformed_key(); rehash(&mut c); }
         chain.push(c);
         holder = next_holder;
     }

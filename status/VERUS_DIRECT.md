@@ -16,6 +16,23 @@ the `vstd` import), a `proof!{..}` call, the no-op `macro_rules! proof` for non-
 `dag_equiv_tests.rs` is the Aeneas agent's file, copied unchanged (dag.rs mounts it under `cfg(test)`).
 If the Aeneas agent adopts this dag.rs/types.rs verbatim, both proofs are about one identical file.
 
+### Layout and the TCB LOC gate (owner decision 2026-12-22)
+- dag.rs keeps only the contracts (`#[cfg_attr(verus_keep_ghost, verus_spec(..))]` requires/ensures/invariants) and
+  three `proof!{..}` hints; every spec fn, proof fn and lemma is in `tcb/dag_spec.rs`, declared
+  `#[cfg(verus_keep_ghost)] #[path = "dag_spec.rs"] pub mod spec;` and itself `#![cfg(verus_keep_ghost)]`.
+- The ci.yml "TCB v2 full-path LOC ceiling" now counts executable lines only (`scripts/tcb_exec_loc.py`): ghost
+  spans (`cfg(verus_keep_ghost)` items, `cfg_attr(verus_keep_ghost, ..)`, no-op `proof!`, ghost-only files) are
+  skipped; a `cfg(verus_keep_ghost)` on a non-item is an error. Counted: engine 397, dag 238 (+dag_spec 0), call_gate
+  414, sequence 209, types 215 = **1473 / 1500**.
+- Soundness of the exclusion: CI step "TCB ghost exclusion is sound" builds the crate with all ghost spans removed
+  and requires the same MIR as the real crate (`scripts/tcb_ghost_mir_check.sh`; locally IDENTICAL, 50100 MIR lines).
+  `scripts/tcb_exec_loc_selftest.py` (CI step) shows exec code cannot be hidden: `cfg(not(..))`/`cfg(any(..))`,
+  markers in comments/strings, braces in literals, exec code on a ghost item's line, a non-no-op `proof!`, and
+  ghost cfgs on statements/match arms; plus a negative control (hiding an exec fn changes the MIR).
+- Clippy: `find_parent`, `check_node`, `validate_chain` carry a scoped `#[allow(clippy::indexing_slicing)]` citing
+  `validate_chain_complete` (Aeneas/Lean: the extracted function always returns `ok`, never panics) and the Verus
+  bounds checks.
+
 Main's semantics vs the previous (cac26bc) target: no kani cfgs; `content_hash` is a shared `pub(crate)` function
 (engine.rs revocation uses it); `MAX_CHAIN_DEPTH = 16` private; and the **leaf check (RT31-1)**: `validate_chain`
 first refuses a leaf whose stored `proof_hash` is not its content hash. The rewrite moves the per-node checks into
@@ -28,7 +45,7 @@ first refuses a leaf whose stored `proof_hash` is not its content hash. The rewr
 | Verus on dag.rs + types.rs (main semantics, leaf check) | **18 verified, 0 errors** | locally, Verus 0.2026.12.20.7c69201, rustc 1.100.1, Z3 4.16.0 |
 | 11 mutants of the executable code, incl. `no_leaf_check` | **11/11 killed** (`17 verified, 1 errors`, postcondition not satisfied) | locally (`verif-inputs/verus-direct/mutants.py`) |
 | Erasure: normal-build MIR, annotated vs the Aeneas file without annotations | **identical** (whole crate, positions masked, 50100 lines) | locally, stable 1.96.0-gnu |
-| `cargo test --lib --no-default-features` on this tree | 316 passed, 1 failed: the Aeneas agent's WIP `equiv_tests::aeneas_subset_rewrite_is_behaviour_equivalent_to_the_original`; its `assert_eq!(new, old)` held for all 2000 random scenarios, the failing line is the generator-coverage check (`malformed issuer pubkey` never produced). All 15 `tcb::dag::tests` pass | locally |
+| `cargo test --lib --no-default-features` on this tree | after the dag_spec.rs split, with the Aeneas agent's updated equiv tests (cca8a71): **317 passed, 0 failed**. Earlier (5918f27) 316 passed, 1 failed: the Aeneas agent's WIP `equiv_tests::aeneas_subset_rewrite_is_behaviour_equivalent_to_the_original`; its `assert_eq!(new, old)` held for all 2000 random scenarios, the failing line is the generator-coverage check (`malformed issuer pubkey` never produced). All 15 `tcb::dag::tests` pass | locally |
 | Real-crate Verus run (real ed25519-dalek/sha2) | NOT RUN for this commit. Job: `.github/workflows/verus-dag.yml` (triggers on this branch), `scripts/verus_dag.sh`. The previous target passed there (run 51032075752, 14 verified) | CI on the private repo, when pushed |
 
 Local runs check the crate root `verif-inputs/verus-direct/lib.rs`, which mounts the product files
@@ -43,7 +60,7 @@ builds rustc drops `cfg_attr(verus_keep_ghost, ..)` during cfg-stripping, the `v
 `proof!{..}` expands to nothing. No new dependency (no `vstd` in Cargo.toml/Cargo.lock). lib.rs gains
 `#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]` (attributes on loops/statements).
 
-## The specification (verbatim from dag.rs)
+## The specification (verbatim from dag.rs and dag_spec.rs)
 
 Top-level contract (no `requires`: it holds for every input):
 ```rust
@@ -114,7 +131,7 @@ fn issuer_key_id(p: &CapabilityProof) -> [u8; 32] {
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == spec_content_hash_ok(*p)))]
 fn content_hash_matches(p: &CapabilityProof) -> bool {
 ```
-Spec block (types, uninterpreted crypto, rules):
+Spec block in tcb/dag_spec.rs (types, uninterpreted crypto, rules):
 ```rust
 // ── Types used by the verified code: the product types are TRANSPARENT (fields checked against types.rs);
 //    the ed25519 key is opaque. ─────────────────────────────────────────────────────────────────────────────────
@@ -326,7 +343,7 @@ induction on depth), `lemma_walk_ok_iff_chain_valid`, `lemma_non_vacuous`.
   `spec_deleg_sig_ok`.
 - 4 `uninterp spec fn`s (above); `CapabilityProof`/`IssuerRef` transparent external types (field layout checked
   against types.rs); `VerifyingKey` opaque (`external_type_specification` + `external_body`).
-- Audit (`grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" dag.rs types.rs`): 4
+- Audit (`grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" dag.rs dag_spec.rs types.rs`): 4
   `verus_verify(external_body)` (the crypto functions), 1 `#[verifier::external_body]` (the opaque `VerifyingKey`
   type), 4 `uninterp`. No `assume_specification`, no `admit`, no `assume(`, no `assume(false)`.
 

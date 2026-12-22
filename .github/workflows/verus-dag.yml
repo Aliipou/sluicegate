@@ -1,4 +1,4 @@
-# Verus on the REAL tcb::dag::validate_chain (specs inside authgate-kernel/src/tcb/dag.rs, cfg(verus_keep_ghost) only).
+# Verus on the REAL tcb::dag::validate_chain (contracts inline in authgate-kernel/src/tcb/dag.rs, specs and lemmas in the ghost-only tcb/dag_spec.rs; all cfg(verus_keep_ghost)).
 # HONEST SCOPE: status/VERUS_DIRECT.md. A green run means exactly what the summary lines say.
 name: verus-dag
 
@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   verus-dag-direct:
-    # Verus on the REAL tcb::dag::validate_chain: the specs, loop invariant and proofs are in
-    # authgate-kernel/src/tcb/dag.rs itself, gated on cfg(verus_keep_ghost) (set only by the Verus driver).
+    # Verus on the REAL tcb::dag::validate_chain: contracts and loop invariants inline in authgate-kernel/src/tcb/dag.rs,
+    # spec fns and lemmas in the ghost-only tcb/dag_spec.rs; all gated on cfg(verus_keep_ghost) (set only by Verus).
     # Crypto (Ed25519, SHA-256) is uninterpreted. Scope: status/VERUS_DIRECT.md.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -45,7 +45,7 @@ jobs:
         run: cargo test --lib --no-default-features --locked 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Trusted-base audit (only the crypto stand-ins may be external_body / uninterp / assume_specification)
         run: |
-          grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" authgate-kernel/src/tcb/dag.rs authgate-kernel/src/tcb/types.rs | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" authgate-kernel/src/tcb/dag.rs authgate-kernel/src/tcb/dag_spec.rs authgate-kernel/src/tcb/types.rs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
