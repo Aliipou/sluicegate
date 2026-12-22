@@ -166,18 +166,18 @@ The three columns are independent. MODEL_PROVED: a Lean (or Rocq) model meets th
 
 | Layer | MODEL_PROVED | IMPLEMENTATION_REFINED | END_TO_END_COMPOSED | Evidence |
 |---|---|---|---|---|
-| Delegation chain (`dag.rs::validate_chain`) | yes: `Chain.lean` on `main` (old rules); bundle model with current rules in the lab | no. Aeneas refinement and Verus directly on `dag.rs` are in progress. | yes (in review) | run 43660186609; PR #20; lab notes |
+| Delegation chain (`dag.rs::validate_chain`) | yes: `Chain.lean` on `main` (old rules); bundle model with current rules in the lab | Verus directly on the shipped `dag.rs` with the real crypto crates: **14 verified, 0 errors**, 7/7 mutants killed (CI, branch `refine/verus-dag-direct`). Aeneas refinement in progress. | yes (PR #31, merged) | run 43660186609; PR #20; lab notes |
 | Verdict composition | yes: `Composition.lean` | no | covered by the Decision OS PEP model | run 43660186609 |
 | Multi-agent attenuation | yes: `MultiAgent.lean` | no | no | run 43660186609 |
 | Information flow over a plan | yes: `Temporal.lean` | no | no | run 43660186609 |
 | Signatures (Ed25519) | axiom only (PR #23, unmerged) | no | named hypothesis (EUF-CMA) | PR #23 |
 | Gate state machine | bounded TLC (CI at bound 1; bound 3 on PR #19) | no (trace validation only, PR #24) | no | run 43660186609; PRs #19, #24 |
 
-### The parent-binding fix: found by the lab, being ported
+### The parent-binding fix: found by the lab, fixed on `main`
 
 The verification lab's differential test found a real issue in `dag.rs`. On `main`, `validate_chain` finds a parent by its stored `proof_hash` (`dag.rs` line 76) and never recomputes it. A bundle can therefore carry a relabelled proof, a tampered proof that keeps its old id, or a duplicate placed first to shadow the genuine parent. The lab fixed it: a parent must also match its recomputed content hash (`content_hash_matches`). Three new unit tests fail without the fix and pass with it. The lab also requires every node to be unexpired and every parent to hold the delegate right (rules R1/R2 of 2026-11-22).
 
-**`main` does not have these fixes yet.** Porting them is priority P0, and a PR is being opened. This is the verification process doing its job: a model-based test on the real function found a gap that unit tests had missed.
+**Fixed on `main` by PR [#31](https://github.com/Aliipou/sluicegate/pull/31)**, after a red-team round that found one more case (a relabelled leaf could dodge revocation; now the leaf's hash is recomputed too) and an independent verifier approval. The exploit tests fail on the old code and pass on the fix, and all CI checks passed. This is the verification process doing its job: a model-based test on the real function found a gap that unit tests had missed.
 
 ### Limits
 
