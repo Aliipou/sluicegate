@@ -9,11 +9,13 @@ on:
     paths:
       - "formal/**"
       - ".github/workflows/formal.yml"
+      - "scripts/proof-gates/**"
   pull_request:
     branches: [main]
     paths:
       - "formal/**"
       - ".github/workflows/formal.yml"
+      - "scripts/proof-gates/**"
 
 permissions:
   contents: read
@@ -40,19 +42,17 @@ jobs:
             "https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
           java -jar tla2tools.jar -help 2>&1 | head -3
 
-      - name: Run TLC (MC_AuthGateV3)
-        working-directory: formal
-        run: |
-          java -XX:+UseParallelGC -jar tla2tools.jar -workers 4 -tool MC_AuthGateV3 \
-            2>&1 | tee tlc_ci_run.log
-          grep -q "Model checking completed. No error has been found." tlc_ci_run.log
+      # Gate: TLC exit 0 AND the exact line "Model checking completed. No error has been
+      # found." AND a non-zero distinct-state count AND no Error:/Deadlock/violated line
+      # (scripts/proof-gates/tlc-gate.sh). Self-tested first on specs it must reject.
+      - name: TLC gate self-test (must reject a violated invariant, a deadlock, an incomplete run)
+        run: bash scripts/proof-gates/self-test-tlc.sh formal/tla2tools.jar
 
-      - name: Confirm bounded parameters match COVERAGE.md
-        working-directory: formal
+      - name: Run TLC (MC_AuthGateV3) through the gate
         run: |
-          grep -q "4227 distinct states" tlc_ci_run.log || \
-            grep -q "distinct states" tlc_ci_run.log
-          echo "TLC green — see formal/COVERAGE.md for run parameters"
+          bash scripts/proof-gates/tlc-gate.sh run "$PWD/formal/tla2tools.jar" \
+            formal MC_AuthGateV3 -workers 4 -tool
+          echo "TLC green; bounded parameters: formal/COVERAGE.md"
 
   lean:
     name: Lean 4 — FreedomKernel
