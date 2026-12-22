@@ -1,0 +1,237 @@
+# F3 / gap E2E-86: Aeneas refinement of the REAL authgate-kernel/src/tcb/dag.rs `validate_chain`.
+# Stage 1: build pinned Charon + Aeneas; run the dag unit tests; extract the real function (+ 4 mutants, + the
+#   pre-refactor upstream dag.rs as an info-only variant) to Lean; externals -> `opaque`; typecheck as lake libs.
+# Stage 2 (only when formal/aeneas-real/Refinement.lean exists): build the refinement proof, #print axioms, then
+#   rebuild it against each mutant's extraction and REQUIRE failure.
+# HONEST SCOPE: status/REFINEMENT_AENEAS.md. Stage-1 green = extraction + elaboration only, no theorem.
+name: refine-aeneas
+
+on:
+  push:
+    branches: [refine/aeneas-validate-chain]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AENEAS_REV: 6aaefc2be07fd1dc53a4074c383c29b33ff369fb   # AeneasVerif/aeneas main, 2026-12-20
+  UPSTREAM_DAG_REV: 80b28ed   # sluicegate main's dag.rs before the Aeneas-subset refactor (iter().find); info-only variant
+  TARGET: authgate_kernel::tcb::dag::validate_chain
+  MUTANTS: no_expiry no_delegate flip_atten no_epoch no_leaf_check
+
+jobs:
+  extract-and-prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: dag.rs unit tests (the refactored find_parent must keep behaviour)
+        if: always()
+        run: |
+          cd authgate-kernel
+          set +e
+          cargo test --no-default-features --lib tcb::dag 2>&1 | tail -40 | tee "$RUNNER_TEMP/dag-tests.log"
+          rc=${PIPESTATUS[0]}
+          echo "dag unit tests exit: $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: ocaml/setup-ocaml@v3
+        if: always()
+        with:
+          ocaml-compiler: 5.3.0
+      - name: Restore tool build
+        if: always()
+        id: toolcache
+        uses: actions/cache@v4
+        with:
+          path: ~/aeneas
+          key: aeneas-${{ env.AENEAS_REV }}-v1
+      - name: Build Aeneas + Charon (pinned)
+        if: always() && steps.toolcache.outputs.cache-hit != 'true'
+        run: |
+          eval "$(opam env --switch="$GITHUB_WORKSPACE" --set-switch)"
+          git clone https://github.com/AeneasVerif/aeneas "$HOME/aeneas"
+          cd "$HOME/aeneas"
+          git checkout "$AENEAS_REV"
+          opam install ./src --deps-only -y
+          make setup-charon
+          opam install ./charon --deps-only -y
+          make
+      - name: Record tool versions
+        if: always()
+        run: |
+          cd "$HOME/aeneas"
+          {
+            echo "### Tools"
+            echo "- aeneas: $(git rev-parse HEAD)"
+            echo "- charon: $(git -C charon rev-parse HEAD 2>/dev/null || tail -1 charon-pin)"
+            echo "- charon toolchain: $(grep -h channel charon/rust-toolchain* 2>/dev/null)"
+            echo "- lean (aeneas lib): $(cat backends/lean/lean-toolchain)"
+            echo "- sluicegate tree: $GITHUB_SHA"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Extract every variant (never aborts on one variant)
+        if: always()
+        run: |
+          set +e
+          CHARON_FLAGS="--preset=aeneas --start-from $TARGET --opaque authgate_kernel::tcb::dag::content_hash_matches --opaque authgate_kernel::tcb::dag::root_signature_ok --opaque authgate_kernel::tcb::dag::delegated_signature_check --opaque authgate_kernel::tcb::dag::issuer_key_id"
+          extract() {  # $1 = variant, $2 = extra charon flags
+            local src="$HOME/src-$1" out="$HOME/out/$1"
+            mkdir -p "$out"
+            ( cd "$src/authgate-kernel" &&
+              "$HOME/aeneas/charon/bin/charon" cargo $CHARON_FLAGS $2 \
+                 --dest-file "$out/authgate_kernel.llbc" -- --no-default-features ) > "$out/charon.log" 2>&1
+            local c=$?
+            "$HOME/aeneas/bin/aeneas" -backend lean -split-files "$out/authgate_kernel.llbc" -dest "$out/lean" \
+              > "$out/aeneas.log" 2>&1
+            local a=$?
+            local s; s=$(grep -c '\bsorry\b' "$out/lean/Funs.lean" 2>/dev/null || echo missing)
+            python3 "$GITHUB_WORKSPACE/formal/aeneas-real/gen_externals.py" "$out/lean" > "$out/gen.log" 2>&1
+            echo "| $1 | charon $c | aeneas $a | sorry in Funs.lean: $s | $(tr '\n' ' ' < "$out/gen.log") |" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$out/aeneas.log" | tr '\r' '\n' | grep -E '^\[(Error|Warn)' -A3 | head -40
+          }
+          echo "### Extraction" >> "$GITHUB_STEP_SUMMARY"
+          for v in original $MUTANTS upstream_find; do
+            cp -r "$GITHUB_WORKSPACE" "$HOME/src-$v"
+            case "$v" in
+              original) ;;
+              upstream_find) git -C "$HOME/src-$v" show "$UPSTREAM_DAG_REV:authgate-kernel/src/tcb/dag.rs" \
+                               > "$HOME/src-$v/authgate-kernel/src/tcb/dag.rs" ;;
+              *) (cd "$HOME/src-$v" && bash verif-inputs/aeneas-real/mutate.sh "$v") ;;
+            esac
+            extract "$v" ""
+          done
+          # info only: does monomorphisation get the ORIGINAL iter().find through?
+          cp -r "$HOME/src-upstream_find" "$HOME/src-upstream_find_mono"
+          extract upstream_find_mono "--monomorphize"
+          exit 0
+      - name: Install elan
+        if: always()
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Restore Aeneas Lean library build
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: ~/aeneas/backends/lean/.lake
+          key: aeneas-lean-${{ env.AENEAS_REV }}-v1
+      - name: Build the Aeneas Lean library (Mathlib cache)
+        if: always()
+        run: |
+          cd "$HOME/aeneas/backends/lean"
+          lake exe cache get || true
+          lake build
+      - name: Wire extraction + model into lake libs
+        if: always()
+        run: |
+          cd "$HOME/aeneas/backends/lean"
+          # The SAME model files the FreedomKernel (Lean 4.14) project proves chainOk_eq_walk in, copied verbatim.
+          mkdir -p fkmodel
+          cp "$GITHUB_WORKSPACE"/formal/lean4/FreedomKernel/{Chain,ChainBundle}.lean fkmodel/
+          printf '\nlean_lib FKModel where\n  srcDir := "fkmodel"\n  roots := #[`Chain, `ChainBundle]\n' >> lakefile.lean
+          for v in original $MUTANTS; do
+            lib=AuthgateKernel; [ "$v" = original ] || lib="Mut_$v"
+            mkdir -p "$lib"
+            cp "$HOME"/out/$v/lean/{Types,Funs,TypesExternal,FunsExternal}.lean "$lib/" || continue
+            if [ -f "$GITHUB_WORKSPACE/formal/aeneas-real/Refinement.lean" ]; then
+              cp "$GITHUB_WORKSPACE/formal/aeneas-real/Refinement.lean" "$lib/"
+            fi
+            [ "$lib" = AuthgateKernel ] || sed -i "s/AuthgateKernel\./$lib./g" "$lib"/*.lean
+            printf '\nlean_lib %s where\n  globs := #[.submodules `%s]\n' "$lib" "$lib" >> lakefile.lean
+          done
+          tail -30 lakefile.lean
+      - name: Typecheck the extraction (original)
+        if: always()
+        run: |
+          cd "$HOME/aeneas/backends/lean"
+          set +e
+          lake build FKModel AuthgateKernel.Funs 2>&1 | tail -60 | tee "$HOME/out/typecheck.log"
+          rc=${PIPESTATUS[0]}
+          echo "typecheck original exit: $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          n=$(grep -c '\bsorry\b' AuthgateKernel/Funs.lean || true)
+          echo "sorry in generated Funs.lean: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The Verus annotations in dag.rs are gated on cfg(verus_keep_ghost), which cargo/Charon never set:
+          # nothing of them may reach the extraction. Record exactly which functions were translated.
+          echo "translated definitions:" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -oE "^def [A-Za-z0-9_.]+" AuthgateKernel/Funs.lean | tee -a "$GITHUB_STEP_SUMMARY"
+          g=$(grep -cE "spec_|verus|vstd|lemma_" AuthgateKernel/Funs.lean AuthgateKernel/Types.lean || true)
+          echo "Verus ghost items in the extraction: $g" | tee -a "$GITHUB_STEP_SUMMARY"
+          ghost=0; grep -qE "spec_|verus|vstd|lemma_" AuthgateKernel/Funs.lean AuthgateKernel/Types.lean && ghost=1
+          [ "$n" = 0 ] || exit 1
+          [ "$ghost" = 0 ] || exit 1
+          exit $rc
+      - name: Probe (non-gating)
+        if: always()
+        run: |
+          cd "$HOME/aeneas/backends/lean"
+          cp "$GITHUB_WORKSPACE/formal/aeneas-real/Probe.lean" .
+          # informational only: a failing #check is not a verification failure, so this step never fails the job
+          rc=0; lake env lean Probe.lean > "$HOME/out/probe.log" 2>&1 || rc=$?
+          echo "probe exit (informational): $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          head -c 20000 "$HOME/out/probe.log" || true
+      - name: Refinement proof + axioms
+        if: always() && hashFiles('formal/aeneas-real/Refinement.lean') != ''
+        run: |
+          # every check runs and reports; the step fails at the end if any of them failed
+          cd "$HOME/aeneas/backends/lean"
+          fail=0
+          if grep -nE "\bsorry\b|^axiom |\badmit\b|native_decide" AuthgateKernel/Refinement.lean AuthgateKernel/Funs.lean AuthgateKernel/FunsExternal.lean AuthgateKernel/TypesExternal.lean; then
+            echo "forbidden token (sorry/axiom/admit/native_decide) found: FAIL" | tee -a "$GITHUB_STEP_SUMMARY"; fail=1
+          else echo "forbidden tokens: none" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          rc=0; lake build AuthgateKernel.Refinement > "$HOME/out/refinement.log" 2>&1 || rc=$?
+          grep -E "error|warning: declaration uses 'sorry'" "$HOME/out/refinement.log" | head -60 || true
+          tail -40 "$HOME/out/refinement.log" || true
+          echo "refinement original exit: $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$rc" = 0 ] || fail=1
+          {
+            echo 'import AuthgateKernel.Refinement'
+            for t in validate_chain_spec validate_chain_refines validate_chain_complete witness_deny_epoch witness_deny_leaf_relabel witness_permit_root both_verdicts_reachable; do
+              echo "#print axioms authgate_kernel.refine.$t"
+            done
+          } > Ax.lean
+          arc=0; lake env lean Ax.lean > "$HOME/out/axioms.log" 2>&1 || arc=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$HOME/out/axioms.log"
+          echo "axioms exit: $arc" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$arc" = 0 ] || fail=1
+          # the mutant step only counts kills against a base proof that built cleanly in THIS run
+          if [ "$fail" = 0 ]; then echo ok > "$HOME/out/base_proof_ok"; fi
+          # only the three standard axioms may appear
+          if grep -oE "\[[^]]*\]" "$HOME/out/axioms.log" | tr -d '[] ' | tr ',' '\n' | grep -vxE "propext|Classical.choice|Quot.sound|" ; then
+            echo "non-standard axiom present: FAIL" | tee -a "$GITHUB_STEP_SUMMARY"; fail=1; fi
+          exit $fail
+      - name: Mutants must break the proof
+        if: always() && hashFiles('formal/aeneas-real/Refinement.lean') != ''
+        run: |
+          cd "$HOME/aeneas/backends/lean"
+          if [ ! -f "$HOME/out/base_proof_ok" ]; then
+            echo "mutants NOT evaluated: the unmutated proof did not build cleanly in this run, so a failing mutant build proves nothing" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          killed=0; n=0
+          for v in $MUTANTS; do
+            n=$((n+1))
+            # a kill only counts if the mutant itself extracted cleanly and its translation typechecks
+            s=$(grep -c '\bsorry\b' "Mut_$v/Funs.lean" || true)
+            set +e; lake build "Mut_$v.Funs" > "$HOME/out/mut_${v}_funs.log" 2>&1; frc=$?
+            lake build "Mut_$v.Refinement" > "$HOME/out/mut_$v.log" 2>&1; rc=$?; set -e
+            if [ "$s" != 0 ] || [ "$frc" != 0 ]; then echo "mutant $v: INVALID (sorry=$s, Funs typecheck exit $frc)" | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ "$rc" != 0 ] && grep -qE "error: .*Mut_$v/Refinement\.lean" "$HOME/out/mut_$v.log"; then
+              killed=$((killed+1)); echo "mutant $v: proof FAILS in Refinement.lean (killed), exit $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ "$rc" != 0 ]; then echo "mutant $v: build failed OUTSIDE Refinement.lean: INVALID, not a kill" | tee -a "$GITHUB_STEP_SUMMARY"
+            else echo "mutant $v: proof still builds (SURVIVED)" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+            grep -m3 "error" "$HOME/out/mut_$v.log" || true
+          done
+          echo "killed $killed/$n" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$killed" = "$n"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aeneas-real-extraction
+          path: ~/out

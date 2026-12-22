@@ -1,5 +1,7 @@
 #![allow(unexpected_cfgs)]
 #![allow(clippy::useless_conversion)]
+// Verus driver only (status/VERUS_DIRECT.md): `#[verus_spec]` on loops in tcb/dag.rs.
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 // Test code is permitted to panic/unwrap/index; the zero-panic policy applies to
 // the library (non-test) build, which CI enforces via `cargo clippy --all-targets`.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
