@@ -13,7 +13,7 @@ shard-<k>/mutants.out (k = 0..expected-shards-1). The gate fails if
     (a stale entry would silently allow a future survivor of the same name).
 
 Allowlist format, one entry per line ('#' starts a comment line):
-    <file>: <mutation description>  |  <justification>
+    <file>: <mutation description> | <justification>
 where the left side is the cargo-mutants mutant name without :line:col, e.g.
     src/tcb/dag.rs: replace > with >= in validate_chain | equivalent because ...
 """
@@ -49,7 +49,9 @@ def main() -> int:
     for raw in read_lines(allow_path):
         if raw.lstrip().startswith("#"):
             continue
-        name, sep, why = raw.partition("|")
+        # " | " (space, bar, space) separates name and justification: mutant names
+        # themselves contain "||" ("replace || with &&").
+        name, sep, why = raw.partition(" | ")
         if not sep or not why.strip():
             errors.append(f"allowlist entry without a justification: {raw!r}")
             continue
