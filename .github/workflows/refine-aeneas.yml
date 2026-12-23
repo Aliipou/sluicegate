@@ -8,7 +8,8 @@ name: refine-aeneas
 
 on:
   push:
-    branches: [refine/aeneas-validate-chain, refine/aeneas-validate-chain-main]
+    branches: [main, refine/aeneas-validate-chain-main]
+  pull_request:
   workflow_dispatch:
 
 permissions:

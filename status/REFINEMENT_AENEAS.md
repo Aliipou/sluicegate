@@ -46,7 +46,7 @@ Round 2 changes (committed locally, for the lead to push):
 Refinement.lean is still NOT written: it has to follow the generated body, which round 2 produces.
 
 ## Update 2026-12-22, round 2 result and round 3 changes
-Round-2 run https://github.com/alexanderthenth/sg-verification/actions/runs/50931073309 (845411e): dag tests, tool
+Round-2 run private CI run 50931073309 (845411e): dag tests, tool
 build, extraction of all variants, Mathlib-cached Aeneas lib and wiring all passed. Two things FAILED:
 1. `validate_chain`'s body was still `sorry`. aeneas.log reported "Internal error ... dag.rs 104:4-180:1 (the loop) ...
    Interp.ml line 684"; line 684 is only Aeneas's catch-all.
@@ -169,7 +169,7 @@ and requires the proof to fail (`killed 4/4`).
 
 ## CI RESULT (2026-12-22): PROVED
 
-Run https://github.com/alexanderthenth/sg-verification/actions/runs/51053299635 at b0d86bf.
+Run private CI run 51053299635 at b0d86bf.
 - Extraction of the shipped `tcb/dag.rs` typechecks; `lake build AuthgateKernel.Refinement`: 0 errors.
 - `validate_chain_spec`, `validate_chain_refines` (soundness), `validate_chain_complete`
   (completeness), witnesses `witness_deny_epoch`, `witness_permit_root`,

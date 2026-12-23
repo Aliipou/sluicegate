@@ -4,7 +4,8 @@ name: verus-dag
 
 on:
   push:
-    branches: [refine/verus-dag-direct, refine/verus-dag-main]
+    branches: [main, refine/verus-dag-main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
