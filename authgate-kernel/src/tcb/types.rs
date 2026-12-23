@@ -198,6 +198,9 @@ impl CanonicalAction {
     }
 
     /// Constant-time comparison to prevent timing attacks on the gate check.
+    // Verus (status/VERUS_ENGINE.md): an Oracle function of the engine proof (opaque; uninterpreted contract).
+    #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_binding_ok(*self)))]
     pub fn verify_binding(&self) -> bool {
         let computed = self.compute_hash();
         computed.ct_eq(&self.binding_hash).into()
