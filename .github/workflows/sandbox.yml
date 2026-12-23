@@ -66,14 +66,14 @@ jobs:
           # write_tool_blocked_with_only_read_right must pass.
           # This test proves enforcement is structural (WASM instantiation fails),
           # not a runtime policy check. If this test fails, the sandbox is broken.
-          cargo test --features sandbox --lib -- sandbox::tests::write_tool_blocked_with_only_read_right --exact
+          cargo test --features sandbox --lib -- sandbox::inner::tests::write_tool_blocked_with_only_read_right --exact
           echo "Enforcement property verified: wrong-rights import blocked at WASM instantiation"
 
       - name: Verify capability denial (zero WASM execution)
         run: |
           # read_tool_denied_when_capability_expired must pass.
           # This proves the gate fires BEFORE any WASM code runs.
-          cargo test --features sandbox --lib -- sandbox::tests::read_tool_denied_when_capability_expired --exact
+          cargo test --features sandbox --lib -- sandbox::inner::tests::read_tool_denied_when_capability_expired --exact
           echo "Gate property verified: expired capability blocks before WASM runs"
 
       - name: TCB size guard (sandbox.rs)
@@ -122,9 +122,25 @@ jobs:
           # Class 1: CapabilityDenied — gate fires, zero WASM runs
           # Class 2: RuntimeError (unknown import) — gate passes, WASM instantiation fails
           cargo test --features sandbox --lib -- \
-            sandbox::tests::write_tool_blocked_with_only_read_right \
-            sandbox::tests::network_tool_blocked_without_network_right \
-            sandbox::tests::read_tool_denied_when_capability_expired \
-            sandbox::tests::tool_denied_when_wrong_root_key \
+            sandbox::inner::tests::write_tool_blocked_with_only_read_right \
+            sandbox::inner::tests::network_tool_blocked_without_network_right \
+            sandbox::inner::tests::read_tool_denied_when_capability_expired \
+            sandbox::inner::tests::tool_denied_when_wrong_root_key \
             --exact
           echo "Both enforcement classes verified."
+
+      - name: Exact-name gates are not vacuous
+        run: |
+          # An --exact filter that names no test runs 0 tests and passes. Fail instead.
+          for t in write_tool_blocked_with_only_read_right network_tool_blocked_without_network_right \
+                   read_tool_denied_when_capability_expired tool_denied_when_wrong_root_key; do
+            cargo test --features sandbox --lib -- "sandbox::inner::tests::$t" --exact 2>&1 | tee exact.txt
+            if grep -q "running 0 tests" exact.txt; then
+              echo "VACUOUS GATE: sandbox::inner::tests::$t matched no test"
+              exit 1
+            fi
+          done
+
+      - name: Aggregate resource caps (integration tests)
+        run: cargo test --features sandbox --test rt_cee_fix1_sandbox_aggregate
+

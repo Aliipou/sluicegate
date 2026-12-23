@@ -201,6 +201,9 @@ mod inner {
                 .memory_size(l.max_memory_bytes)
                 .table_elements(l.max_table_elements)
                 .instances(1)
+                // The caps above are per memory / per table: one of each keeps them totals.
+                .memories(1)
+                .tables(1)
                 .trap_on_grow_failure(true)
                 .build();
             let state = SandboxState {
