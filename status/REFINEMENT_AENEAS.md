@@ -253,3 +253,18 @@ Changes:
 - **BLOCKER 2, ci.yml "TCB v2 full-path LOC ceiling" (1500):** with the Verus `dag.rs` (664 lines) the TCB total is
   1902. Without the Verus items it was 1449. The owner must decide: raise the ceiling, or move the Verus spec block
   out of dag.rs (e.g. a cfg(verus_keep_ghost) sibling module).
+
+### Adopted the Verus branch's 41f91de layout (2026-12-23)
+- The files now match the Verus branch at 41f91de:
+  - dag.rs `0690daa7be436602…`
+  - dag_spec.rs `e9c266f9e4ca09b0…` (ghost-only; cfg(verus_keep_ghost))
+  - types.rs `5a321118…`
+  - lib.rs `96e8f04e…`
+  - plus `scripts/tcb_exec_loc*.py`, `scripts/tcb_ghost_mir_check.sh` and `ci.yml`
+- Both earlier blockers are resolved:
+  - dag.rs now has scoped `#[allow(clippy::indexing_slicing)]` on the 3 functions, citing `validate_chain_complete`.
+    Local lib clippy with the zero-panic flags: exit 0.
+  - The exec-only TCB count is 1473/1500, and the counter self-test passes locally.
+- Local lib tests: 317 passed, 0 failed.
+- All 5 mutant patterns occur exactly once in the new dag.rs.
+- refine-aeneas.yml now also triggers on `refine/aeneas-validate-chain-main`.

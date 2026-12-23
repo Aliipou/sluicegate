@@ -1,5 +1,5 @@
 # F3 / gap E2E-86: Aeneas refinement of the REAL authgate-kernel/src/tcb/dag.rs `validate_chain`.
-# Stage 1: build pinned Charon + Aeneas; run the dag unit tests; extract the real function (+ 4 mutants, + the
+# Stage 1: build pinned Charon + Aeneas; run the dag unit tests; extract the real function (+ 5 mutants, + the
 #   pre-refactor upstream dag.rs as an info-only variant) to Lean; externals -> `opaque`; typecheck as lake libs.
 # Stage 2 (only when formal/aeneas-real/Refinement.lean exists): build the refinement proof, #print axioms, then
 #   rebuild it against each mutant's extraction and REQUIRE failure.
@@ -8,7 +8,7 @@ name: refine-aeneas
 
 on:
   push:
-    branches: [refine/aeneas-validate-chain]
+    branches: [refine/aeneas-validate-chain, refine/aeneas-validate-chain-main]
   workflow_dispatch:
 
 permissions:
