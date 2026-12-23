@@ -30,6 +30,8 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::tcb::types::{signed_preamble, Bytes16, Bytes32, Bytes64, Rights, TAG_CNS_HASH, TAG_CNS_ID, TAG_CNS_SIGN};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// A signed consent grant from `grantor` to `grantee` over a resource.
 ///
@@ -101,6 +103,9 @@ impl ConsentRecord {
 
     /// Recompute the stable consent identifier from the record's fields.
     /// SHA-256(version ‖ TAG_CNS_ID ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
+    // Verus (status/VERUS_ENGINE.md): an Oracle function of the consent proof (opaque; uninterpreted contract).
+    #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_consent_id(*self)))]
     pub fn compute_consent_id(&self) -> Bytes32 {
         let mut h = Sha256::new();
         h.update(signed_preamble(self.version, TAG_CNS_ID, self.sig_alg));
@@ -127,6 +132,11 @@ impl ConsentRecord {
 ///
 /// Revocation is NOT checked here — the engine cross-references root-signed
 /// `RevocationProof`s against `consent_id` (see `engine::verify`).
+// Verified (Verus, status/VERUS_ENGINE.md): Ok exactly when every check below passes; never panics.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r is Ok <==> crate::tcb::engine::spec::consent_record_ok(*c, actor_id, resource_hash, required_rights, now),
+))]
 pub(crate) fn verify_consent(
     c: &ConsentRecord,
     actor_id: Bytes32,
@@ -134,7 +144,7 @@ pub(crate) fn verify_consent(
     required_rights: Rights,
     now: u64,
 ) -> Result<(), &'static str> {
-    let expected_grantor: Bytes32 = Sha256::digest(c.grantor_pubkey).into();
+    let expected_grantor: Bytes32 = grantor_key_id(c);
     if c.grantor != expected_grantor {
         return Err("consent grantor identity mismatch");
     }
@@ -153,12 +163,30 @@ pub(crate) fn verify_consent(
     if c.consent_id != c.compute_consent_id() {
         return Err("consent id mismatch");
     }
-    let vk = VerifyingKey::from_bytes(&c.grantor_pubkey)
-        .map_err(|_| "consent signature invalid")?;
-    let sig = Signature::from_bytes(&c.signature);
-    vk.verify(&c.signing_message(), &sig)
-        .map_err(|_| "consent signature invalid")?;
+    if !consent_signature_ok(c) {
+        return Err("consent signature invalid");
+    }
     Ok(())
+}
+
+// ---- Crypto boundary of the consent check (Verus: `external_body`, uninterpreted contracts = Oracle functions) ----
+
+/// Identity model: grantor = SHA-256(grantor_pubkey).
+#[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_grantor_key_id(*c)))]
+fn grantor_key_id(c: &ConsentRecord) -> Bytes32 {
+    Sha256::digest(c.grantor_pubkey).into()
+}
+
+/// The grantor key parses AND verifies the consent's signature over `signing_message()`.
+#[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_consent_sig_ok(*c)))]
+fn consent_signature_ok(c: &ConsentRecord) -> bool {
+    let Ok(vk) = VerifyingKey::from_bytes(&c.grantor_pubkey) else {
+        return false;
+    };
+    let sig = Signature::from_bytes(&c.signature);
+    vk.verify(&c.signing_message(), &sig).is_ok()
 }
 
 #[cfg(test)]

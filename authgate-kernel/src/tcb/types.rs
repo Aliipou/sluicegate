@@ -16,11 +16,14 @@ pub type Bytes64 = [u8; 64];
 /// Protocol version 2 (owner decision D2, 2026-12-25; migration: docs/PROTOCOL_V2.md). Every capability proof,
 /// revocation, consent and action carries it, and it is the first byte of every signed message and hash preimage.
 /// Anything with another version is denied with `DENY_VERSION` before any other check.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const PROTOCOL_VERSION: u8 = 2;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DENY_VERSION: &str =
     "unsupported protocol version or signature algorithm (v2 with Ed25519 required; see docs/PROTOCOL_V2.md)";
 /// Signature algorithm ids (D-27). Every signed object (capability, revocation, consent) carries one, and it is signed
 /// and hashed right after the domain tag. v2 accepts only Ed25519; anything else is denied with `DENY_VERSION`.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const SIG_ALG_ED25519: u8 = 1;
 /// RESERVED for protocol v3: hybrid ML-DSA-65 + Ed25519 (both must verify). Not accepted by v2; reserved now so v3 can
 /// add it without a wire-format break.
@@ -247,6 +250,9 @@ impl CanonicalAction {
     }
 
     /// Constant-time comparison to prevent timing attacks on the gate check.
+    // Verus (status/VERUS_ENGINE.md): an Oracle function of the engine proof (opaque; uninterpreted contract).
+    #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_binding_ok(*self)))]
     pub fn verify_binding(&self) -> bool {
         let computed = self.compute_hash();
         computed.ct_eq(&self.binding_hash).into()

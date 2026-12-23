@@ -1,10 +1,10 @@
-# Verus on the REAL tcb::dag::validate_chain (contracts inline in authgate-kernel/src/tcb/dag.rs, specs and lemmas in the ghost-only tcb/dag_spec.rs; all cfg(verus_keep_ghost)).
+# Verus on the REAL tcb::dag::validate_chain and tcb::engine::verify (contracts inline in authgate-kernel/src/tcb/dag.rs, specs and lemmas in the ghost-only tcb/dag_spec.rs; all cfg(verus_keep_ghost)).
 # HONEST SCOPE: status/VERUS_DIRECT.md. A green run means exactly what the summary lines say.
 name: verus-dag
 
 on:
   push:
-    branches: [main, refine/verus-dag-main]
+    branches: [main, refine/verus-dag-main, proof/engine-verify-v2]
   pull_request:
   workflow_dispatch:
 
@@ -46,7 +46,7 @@ jobs:
         run: cargo test --lib --no-default-features --locked 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Trusted-base audit (only the crypto stand-ins may be external_body / uninterp / assume_specification)
         run: |
-          grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" authgate-kernel/src/tcb/dag.rs authgate-kernel/src/tcb/dag_spec.rs authgate-kernel/src/tcb/types.rs | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -nE "external_body|uninterp|assume_specification|admit\(|assume\(" authgate-kernel/src/tcb/dag.rs authgate-kernel/src/tcb/dag_spec.rs authgate-kernel/src/tcb/engine.rs authgate-kernel/src/tcb/engine_spec.rs authgate-kernel/src/tcb/types.rs authgate-kernel/src/tcb/consent.rs | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -54,7 +54,7 @@ jobs:
           path: authgate-kernel/verus.log
 
   verus-dag-mutants:
-    # Each mutant of the EXECUTABLE code of validate_chain must make Verus report a verification error.
+    # Each mutant of the EXECUTABLE code of validate_chain / engine::verify / consent::verify_consent must make Verus report a verification error.
     name: verus mutant ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -95,6 +95,154 @@ jobs:
           - name: proof-at-first
             from: "    &all_proofs[i]\n"
             to: "    &all_proofs[0]\n"
+          - name: e-wrong-reason
+            file: engine.rs
+            from: "return Decision::Deny { reason: \"capability has expired\" };"
+            to: "return Decision::Deny { reason: \"capability epoch predates minimum required epoch\" };"
+          - name: e-no-binding
+            file: engine.rs
+            from: "if !action.verify_binding() {"
+            to: "if false && !action.verify_binding() {"
+          - name: e-no-actor-filter
+            file: engine.rs
+            from: "if cap.subject_id == action.actor_id {"
+            to: "if true {"
+          - name: e-no-resource
+            file: engine.rs
+            from: "if cap.resource_hash != action.resource_hash {"
+            to: "if false && cap.resource_hash != action.resource_hash {"
+          - name: e-no-expiry
+            file: engine.rs
+            from: "if cap.expiry <= now {"
+            to: "if false && cap.expiry <= now {"
+          - name: e-expiry-boundary
+            file: engine.rs
+            from: "if cap.expiry <= now {"
+            to: "if cap.expiry < now {"
+          - name: e-no-epoch
+            file: engine.rs
+            from: "if cap.epoch < min_epoch {"
+            to: "if false && cap.epoch < min_epoch {"
+          - name: e-no-chain
+            file: engine.rs
+            from: "if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now) {"
+            to: "if let Err(reason) = (if false { validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now) } else { Ok(()) }) {"
+          - name: e-chain-epoch-0
+            file: engine.rs
+            from: "validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now)"
+            to: "validate_chain(cap, &action.capability_proofs, root_key, 0, now)"
+          - name: e-no-rights
+            file: engine.rs
+            from: "if (cap.rights & action.required_rights) != action.required_rights {"
+            to: "if false && (cap.rights & action.required_rights) != action.required_rights {"
+          - name: e-weaken-rights
+            file: engine.rs
+            from: "if (cap.rights & action.required_rights) != action.required_rights {"
+            to: "if (cap.rights & action.required_rights & !1u64) != (action.required_rights & !1u64) {"
+          - name: e-no-actor-cap
+            file: engine.rs
+            from: "if !found_actor_cap {"
+            to: "if false && !found_actor_cap {"
+          - name: e-no-revocation
+            file: engine.rs
+            from: "if any_cap_revoked("
+            to: "if false && any_cap_revoked("
+          - name: e-revocation-unsigned
+            file: engine.rs
+            from: "if verify_revocation_sig(&revs[k], root_key) && targets_a_cap("
+            to: "if targets_a_cap("
+          - name: e-revocation-stored-hash
+            file: engine.rs
+            from: "if content_hash(&caps[j]) == rev.target_proof_hash {"
+            to: "if caps[j].proof_hash == rev.target_proof_hash {"
+          - name: e-no-consent
+            file: engine.rs
+            from: "if action.requires_consent && !has_valid_consent("
+            to: "if false && action.requires_consent && !has_valid_consent("
+          - name: e-consent-unchecked
+            file: engine.rs
+            from: "if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_ok()"
+            to: "if true"
+          - name: e-consent-revocation-ignored
+            file: engine.rs
+            from: "            && !consent_revoked(c, revs, root_key)\n"
+            to: ""
+          - name: e-consent-nonrevocable-revoked
+            file: engine.rs
+            from: "if !c.revocable {"
+            to: "if false && !c.revocable {"
+          - name: e-consent-revocation-unsigned
+            file: engine.rs
+            from: "if revs[k].target_proof_hash == c.consent_id && verify_revocation_sig(&revs[k], root_key) {"
+            to: "if revs[k].target_proof_hash == c.consent_id {"
+          - name: c-no-grantor
+            file: consent.rs
+            from: "if c.grantor != expected_grantor {"
+            to: "if false && c.grantor != expected_grantor {"
+          - name: c-no-grantee
+            file: consent.rs
+            from: "if c.grantee != actor_id {"
+            to: "if false && c.grantee != actor_id {"
+          - name: c-no-resource
+            file: consent.rs
+            from: "if c.resource_hash != resource_hash {"
+            to: "if false && c.resource_hash != resource_hash {"
+          - name: c-no-rights
+            file: consent.rs
+            from: "if (c.rights & required_rights) != required_rights {"
+            to: "if false && (c.rights & required_rights) != required_rights {"
+          - name: c-weaken-rights
+            file: consent.rs
+            from: "if (c.rights & required_rights) != required_rights {"
+            to: "if (c.rights & required_rights & !1u64) != (required_rights & !1u64) {"
+          - name: c-no-expiry
+            file: consent.rs
+            from: "if c.expires_at != 0 && c.expires_at <= now {"
+            to: "if false && c.expires_at != 0 && c.expires_at <= now {"
+          - name: c-zero-expiry-expires
+            file: consent.rs
+            from: "if c.expires_at != 0 && c.expires_at <= now {"
+            to: "if c.expires_at <= now {"
+          - name: c-expiry-boundary
+            file: consent.rs
+            from: "if c.expires_at != 0 && c.expires_at <= now {"
+            to: "if c.expires_at != 0 && c.expires_at < now {"
+          - name: c-no-consent-id
+            file: consent.rs
+            from: "if c.consent_id != c.compute_consent_id() {"
+            to: "if false && c.consent_id != c.compute_consent_id() {"
+          - name: c-no-signature
+            file: consent.rs
+            from: "if !consent_signature_ok(c) {"
+            to: "if false && !consent_signature_ok(c) {"
+          - name: e-no-action-version
+            file: engine.rs
+            from: "if action.version != PROTOCOL_VERSION ||"
+            to: "if false && action.version != PROTOCOL_VERSION ||"
+          - name: e-no-cap-version
+            file: engine.rs
+            from: "        if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {"
+            to: "        if false && caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {"
+          - name: e-no-cap-alg
+            file: engine.rs
+            from: "        if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {"
+            to: "        if caps[j].version != PROTOCOL_VERSION {"
+          - name: e-no-consent-version
+            file: engine.rs
+            from: "        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {"
+            to: "        if false && cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {"
+          - name: e-no-consent-alg
+            file: engine.rs
+            from: "        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {"
+            to: "        if cs[j].version != PROTOCOL_VERSION {"
+          - name: e-rev-other-alg-honoured
+            file: engine.rs
+            from: "    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {"
+            to: "    if rev.version != PROTOCOL_VERSION {"
+          - name: e-v1-revocation-honoured
+            file: engine.rs
+            from: "    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {\n        return false;\n    }\n    revocation_signature_ok"
+            to: "    revocation_signature_ok"
     steps:
       - uses: actions/checkout@v4
       - name: Install the official Verus release and its pinned Rust toolchain
@@ -112,10 +260,11 @@ jobs:
         env:
           FROM: ${{ matrix.from }}
           TO: ${{ matrix.to }}
+          FILE: ${{ matrix.file || 'dag.rs' }}
         run: |
           python3 -c "
           import os
-          p='src/tcb/dag.rs'; s=open(p).read(); f=os.environ['FROM']; t=os.environ['TO']
+          p='src/tcb/'+os.environ['FILE']; s=open(p).read(); f=os.environ['FROM']; t=os.environ['TO']
           assert s.count(f)==1, ('pattern not found exactly once', f, s.count(f))
           open(p,'w').write(s.replace(f,t))
           "

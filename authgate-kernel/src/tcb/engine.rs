@@ -17,9 +17,24 @@
 
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
+use crate::tcb::consent::ConsentRecord;
 use crate::tcb::call_gate::TrustedState;
 use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, SIG_ALG_ED25519};
 use crate::tcb::dag::{content_hash, validate_chain};
+
+// ── Verus (status/VERUS_ENGINE.md) ─────────────────────────────────────────────────────────────────────────────
+// Only contracts (`#[cfg_attr(verus_keep_ghost, verus_spec(..))]`) are here; every spec fn and lemma is in the
+// ghost-only module engine_spec.rs. `verus_keep_ghost` is set only by the Verus driver: cargo builds drop the
+// attributes and the module. No dependency is added.
+#[cfg(verus_keep_ghost)]
+#[path = "engine_spec.rs"]
+pub mod spec;
+#[cfg(verus_keep_ghost)]
+use self::spec::*;
+#[cfg(verus_keep_ghost)]
+use crate::tcb::dag::spec::*;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Verify an action. Stateless — no global state, no side effects.
 ///
@@ -28,21 +43,41 @@ use crate::tcb::dag::{content_hash, validate_chain};
 /// - `root_key`  — the trust anchor. Caller is responsible for establishing this securely.
 /// - `trusted`   — the host's min epoch and revocations (v2: never taken from the action).
 /// - `now`       — current Unix seconds. Caller is responsible for clock integrity.
+///
+/// Unpacks the host's `TrustedState` (two getters, no logic) and calls `verify_with`, which is the verified function.
+#[cfg_attr(verus_keep_ghost, verus_verify(external))]
 pub(crate) fn verify(
     action: &CanonicalAction,
     root_key: &VerifyingKey,
     trusted: &TrustedState,
     now: u64,
 ) -> Decision {
+    verify_with(action, root_key, trusted.min_epoch(), trusted.revocations(), now)
+}
+
+/// The decision for `action` under the host's `min_epoch` and revocation list `revs`.
+///
+/// Verified (Verus): `Permit` exactly when `verify_permits` holds; each deny reason is the one `deny_reasons_ok`
+/// names; never panics (status/VERUS_ENGINE.md).
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r is Permit <==> verify_permits(*action, *root_key, min_epoch, revs@, now),
+        deny_reasons_ok(*action, *root_key, min_epoch, revs@, now, r),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+pub(crate) fn verify_with(
+    action: &CanonicalAction,
+    root_key: &VerifyingKey,
+    min_epoch: u64,
+    revs: &[RevocationProof],
+    now: u64,
+) -> Decision {
     // ── Layer 0: protocol version (v2) and signature algorithm (D-27: Ed25519 only in v2). A v1 action, proof or
     // consent, or one declaring another algorithm (e.g. the reserved v3 hybrid), is refused with a clear reason. ──
-    if action.version != PROTOCOL_VERSION
-        || action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
-        || action.consent_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
-    {
+    if action.version != PROTOCOL_VERSION || !all_caps_v2(&action.capability_proofs) || !all_consents_v2(&action.consent_proofs) {
         return Decision::Deny { reason: DENY_VERSION };
     }
-    let min_epoch = trusted.min_epoch();
     // ── Layer 1: Canonical gate ──────────────────────────────────────────────
     // Reject tampered IR before touching any proof. Constant-time comparison
     // inside verify_binding() prevents oracle attacks on the hash check.
@@ -59,40 +94,55 @@ pub(crate) fn verify(
     // Other caps in the bundle are chain links used by validate_chain for
     // traversal; they may have different subject_ids (the intermediate delegators).
     // This fixes the bug where verifying a 2-level chain would deny because the
-    // parent's subject_id != actor_id.
+    // parent's subject_id != actor_id. (An index loop: Verus cannot reason about `filter`.)
     let mut found_actor_cap = false;
+    let mut i = 0usize;
 
-    for cap in action.capability_proofs.iter().filter(|c| c.subject_id == action.actor_id) {
-        found_actor_cap = true;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= action.capability_proofs@.len(),
+            spec_binding_ok(*action),
+            versions_ok(*action),
+            found_actor_cap == exists|j: int| 0 <= j < i && is_actor_cap(#[trigger] action.capability_proofs@[j], *action),
+            forall|j: int| 0 <= j < i && is_actor_cap(#[trigger] action.capability_proofs@[j], *action)
+                ==> actor_cap_ok(action.capability_proofs@[j], *action, *root_key, min_epoch, now),
+        decreases action.capability_proofs@.len() - i,
+    ))]
+    while i < action.capability_proofs.len() {
+        let cap = &action.capability_proofs[i];
+        if cap.subject_id == action.actor_id {
+            found_actor_cap = true;
 
-        // Bug 4 fix: the proof must cover the resource being accessed.
-        if cap.resource_hash != action.resource_hash {
-            return Decision::Deny { reason: "capability resource mismatch" };
+            // Bug 4 fix: the proof must cover the resource being accessed.
+            if cap.resource_hash != action.resource_hash {
+                return Decision::Deny { reason: "capability resource mismatch" };
+            }
+
+            // Time-based expiry.
+            if cap.expiry <= now {
+                return Decision::Deny { reason: "capability has expired" };
+            }
+
+            // Epoch-based revocation (primary mechanism).
+            // Closing the "stale-but-valid resurrection" gap:
+            // Even a cryptographically valid, non-expired proof is rejected if it
+            // was issued in an epoch prior to what the caller requires.
+            if cap.epoch < min_epoch {
+                return Decision::Deny { reason: "capability epoch predates minimum required epoch" };
+            }
+
+            // Bug 2 + Bug 5 fix: full chain with signatures + attenuation enforcement.
+            // validate_chain receives all_proofs so intermediate delegation nodes can be found.
+            if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now) {
+                return Decision::Deny { reason: reason.as_str() };
+            }
+
+            // Rights sufficiency check.
+            if (cap.rights & action.required_rights) != action.required_rights {
+                return Decision::Deny { reason: "capability does not grant required rights" };
+            }
         }
-
-        // Time-based expiry.
-        if cap.expiry <= now {
-            return Decision::Deny { reason: "capability has expired" };
-        }
-
-        // Epoch-based revocation (primary mechanism).
-        // Closing the "stale-but-valid resurrection" gap:
-        // Even a cryptographically valid, non-expired proof is rejected if it
-        // was issued in an epoch prior to what the caller requires.
-        if cap.epoch < min_epoch {
-            return Decision::Deny { reason: "capability epoch predates minimum required epoch" };
-        }
-
-        // Bug 2 + Bug 5 fix: full chain with signatures + attenuation enforcement.
-        // validate_chain receives all_proofs so intermediate delegation nodes can be found.
-        if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now) {
-            return Decision::Deny { reason: reason.as_str() };
-        }
-
-        // Rights sufficiency check.
-        if (cap.rights & action.required_rights) != action.required_rights {
-            return Decision::Deny { reason: "capability does not grant required rights" };
-        }
+        i += 1;
     }
 
     // If no cap was found for this actor, the request has no authority.
@@ -105,7 +155,7 @@ pub(crate) fn verify(
     // An invalid signature is silently ignored — attackers cannot forge a
     // revocation of a valid capability, nor can they deny service by injecting
     // garbage revocation proofs (those are simply skipped).
-    if any_cap_revoked(&action.capability_proofs, trusted.revocations(), root_key) {
+    if any_cap_revoked(&action.capability_proofs, revs, root_key) {
         return Decision::Deny { reason: "capability has been explicitly revoked" };
     }
 
@@ -116,20 +166,8 @@ pub(crate) fn verify(
     // actor/resource/rights at this time AND not revoked. A root-signed
     // revocation targeting a consent's `consent_id` revokes it — but only if
     // the grantor marked the consent revocable.
-    if action.requires_consent {
-        let has_valid_consent = action.consent_proofs.iter().any(|c| {
-            if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_err() {
-                return false;
-            }
-            let revoked = c.revocable
-                && trusted.revocations().iter().any(|rev| {
-                    rev.target_proof_hash == c.consent_id && verify_revocation_sig(rev, root_key)
-                });
-            !revoked
-        });
-        if !has_valid_consent {
-            return Decision::Deny { reason: "consent required but absent, invalid, or revoked" };
-        }
+    if action.requires_consent && !has_valid_consent(action, root_key, revs, now) {
+        return Decision::Deny { reason: "consent required but absent, invalid, or revoked" };
     }
 
     Decision::Permit
@@ -137,284 +175,179 @@ pub(crate) fn verify(
 
 /// RT31-1: revocations match the proof's identity DERIVED from its content, never the stored,
 /// unsigned `proof_hash` (overwriting that field used to evade a revocation).
+/// A root-signed revocation (in bundle order) whose target is the content hash of some cap.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == any_revoked(caps@, revs@, *root_key),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
 fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key: &VerifyingKey) -> bool {
-    revs.iter()
-        .filter(|r| verify_revocation_sig(r, root_key))
-        .any(|r| caps.iter().any(|c| content_hash(c) == r.target_proof_hash))
+    let mut k = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            k <= revs@.len(),
+            forall|m: int| 0 <= m < k ==> !revokes_a_cap(caps@, #[trigger] revs@[m], *root_key),
+        decreases revs@.len() - k,
+    ))]
+    while k < revs.len() {
+        if verify_revocation_sig(&revs[k], root_key) && targets_a_cap(caps, &revs[k]) {
+            return true;
+        }
+        k += 1;
+    }
+    false
 }
 
+/// Some cap's content hash is the revocation's target.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == exists|j: int| 0 <= j < caps@.len() && #[trigger] spec_content_hash(caps@[j]) =~= rev.target_proof_hash,
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn targets_a_cap(caps: &[CapabilityProof], rev: &RevocationProof) -> bool {
+    let mut j = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            j <= caps@.len(),
+            forall|m: int| 0 <= m < j ==> !(#[trigger] spec_content_hash(caps@[m]) =~= rev.target_proof_hash),
+        decreases caps@.len() - j,
+    ))]
+    while j < caps.len() {
+        if content_hash(&caps[j]) == rev.target_proof_hash {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+/// At least one bundled consent is valid for this actor/resource/rights at `now` and not revoked.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == exists|k: int| 0 <= k < action.consent_proofs@.len()
+            && consent_valid(#[trigger] action.consent_proofs@[k], *action, *root_key, revs@, now),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn has_valid_consent(action: &CanonicalAction, root_key: &VerifyingKey, revs: &[RevocationProof], now: u64) -> bool {
+    let mut k = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            k <= action.consent_proofs@.len(),
+            forall|m: int| 0 <= m < k ==> !consent_valid(#[trigger] action.consent_proofs@[m], *action, *root_key, revs@, now),
+        decreases action.consent_proofs@.len() - k,
+    ))]
+    while k < action.consent_proofs.len() {
+        let c = &action.consent_proofs[k];
+        if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_ok()
+            && !consent_revoked(c, revs, root_key)
+        {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// A revocable consent is revoked by a root-signed revocation naming its `consent_id`.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == consent_is_revoked(*c, revs@, *root_key),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn consent_revoked(c: &ConsentRecord, revs: &[RevocationProof], root_key: &VerifyingKey) -> bool {
+    if !c.revocable {
+        return false;
+    }
+    let mut k = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            c.revocable,
+            k <= revs@.len(),
+            forall|m: int| 0 <= m < k ==> !revokes_consent(*c, #[trigger] revs@[m], *root_key),
+        decreases revs@.len() - k,
+    ))]
+    while k < revs.len() {
+        if revs[k].target_proof_hash == c.consent_id && verify_revocation_sig(&revs[k], root_key) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+/// A v2 Ed25519 revocation whose signature the root key verifies (others are ignored).
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == spec_rev_ok(*rev, *root_key)))]
 pub(crate) fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
     if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {
         return false;
     }
+    revocation_signature_ok(rev, root_key)
+}
+
+/// Crypto boundary (Oracle): the root key verifies the revocation's signature over `signing_message()`.
+#[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
+#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == spec_rev_sig_ok(*rev, *root_key)))]
+fn revocation_signature_ok(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
     let sig = Signature::from_bytes(&rev.signature);
     root_key.verify(&rev.signing_message(), &sig).is_ok()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tcb::types::*;
-    use crate::tcb::call_gate::TrustedState;
-
-    /// v2 (D2): the host's trusted state for this module's tests (min epoch 1, no revocations).
-    fn trusted() -> TrustedState {
-        TrustedState::new(1)
+/// Every capability proof in the bundle is protocol v2 with the Ed25519 algorithm id.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == forall|j: int| 0 <= j < caps@.len() ==> #[trigger] format_ok_cap(caps@[j]),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn all_caps_v2(caps: &[CapabilityProof]) -> bool {
+    let mut j = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            j <= caps@.len(),
+            forall|m: int| 0 <= m < j ==> #[trigger] format_ok_cap(caps@[m]),
+        decreases caps@.len() - j,
+    ))]
+    while j < caps.len() {
+        if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {
+            return false;
+        }
+        j += 1;
     }
-    use ed25519_dalek::{SigningKey, Signer};
-    use rand_core::OsRng;
-    use sha2::{Digest, Sha256};
-
-    fn build_root_proof(
-        root_sk: &SigningKey,
-        subject: Bytes32,
-        resource: Bytes32,
-        rights: Rights,
-        expiry: u64,
-        epoch: u64,
-    ) -> CapabilityProof {
-        let issuer_pubkey = root_sk.verifying_key().to_bytes();
-        let mut p = CapabilityProof {
-            version: crate::tcb::types::PROTOCOL_VERSION,
-            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
-            proof_hash: [0u8; 32],
-            subject_id: subject,
-            resource_hash: resource,
-            rights,
-            expiry,
-            epoch,
-            issuer: IssuerRef::Root,
-            signature: [0u8; 64],
-            issuer_pubkey,
-        };
-        p.signature = root_sk.sign(&p.signing_message()).to_bytes();
-        p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
-        p
-    }
-
-    fn build_action(
-        actor_id: Bytes32,
-        resource_hash: Bytes32,
-        required_rights: Rights,
-        caps: Vec<CapabilityProof>,
-    ) -> CanonicalAction {
-        let mut a = CanonicalAction {
-            version: crate::tcb::types::PROTOCOL_VERSION,
-            actor_id,
-            resource_hash,
-            required_rights,
-            capability_proofs: caps,
-            nonce: [0u8; 16],
-            timestamp: 1000,
-            requires_consent: false,
-            consent_proofs: vec![],
-            binding_hash: [0u8; 32],
-        };
-        a.binding_hash = a.compute_hash();
-        a
-    }
-
-    #[test]
-    fn happy_path_permit() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
-        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
-    }
-
-    #[test]
-    fn wrong_actor_denied() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let alice = [1u8; 32];
-        let bob = [9u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, alice, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(bob, resource, RIGHT_READ, vec![cap]);
-        assert!(matches!(verify(&action, &root_vk, &trusted(), 1000), Decision::Deny { .. }));
-    }
-
-    #[test]
-    fn expired_capability_denied() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, 500, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
-        assert!(matches!(verify(&action, &root_vk, &trusted(), 1000), Decision::Deny { reason: "capability has expired" }));
-    }
-
-    #[test]
-    fn stale_epoch_denied() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
-        assert!(matches!(
-            verify(&action, &root_vk, &TrustedState::new(5), 1000),
-            Decision::Deny { reason: "capability epoch predates minimum required epoch" }
-        ));
-    }
-
-    #[test]
-    fn tampered_ir_denied() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap]);
-        action.required_rights = RIGHT_WRITE;
-        assert!(matches!(
-            verify(&action, &root_vk, &trusted(), 1000),
-            Decision::Deny { reason: "canonical binding hash mismatch" }
-        ));
-    }
-
-    /// RT31-1 (Layer 3 alone): a root-signed revocation matches the proof's DERIVED identity, so a
-    /// copy whose stored `proof_hash` was overwritten is still revoked. Independent of the leaf check
-    /// in `validate_chain`, which is the other half of the fix.
-    #[test]
-    fn revocation_matches_content_hash_not_stored_proof_hash() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let cap = build_root_proof(&root_sk, [1u8; 32], [2u8; 32], RIGHT_READ, u64::MAX, 1);
-        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
-        rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
-        let mut relabelled = cap.clone();
-        relabelled.proof_hash = [0xEE; 32];
-        let vk = root_sk.verifying_key();
-        assert!(any_cap_revoked(&[cap], std::slice::from_ref(&rev), &vk));
-        assert!(any_cap_revoked(&[relabelled.clone()], std::slice::from_ref(&rev), &vk));
-        // A revocation naming only the forged label revokes nothing: the label is not an identity.
-        let mut by_label = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
-        by_label.signature = root_sk.sign(&by_label.signing_message()).to_bytes();
-        assert!(!any_cap_revoked(&[relabelled], &[by_label], &vk));
-    }
-
-    #[test]
-    fn forged_revocation_ignored() {
-        let mut revs: Vec<RevocationProof> = Vec::new();
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap.clone()]);
-        let fake_rev = RevocationProof {
-            version: crate::tcb::types::PROTOCOL_VERSION,
-            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
-            target_proof_hash: cap.proof_hash,
-            revoked_at: 999,
-            signature: [0u8; 64],
-        };
-        revs.push(fake_rev);
-        action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(1, revs.clone()), 1000), Decision::Permit);
-    }
-
-    // ── L-2 fix: nonce variation tests ───────────────────────────────────────
-
-    fn build_action_with_nonce(
-        actor_id: Bytes32,
-        resource_hash: Bytes32,
-        required_rights: Rights,
-        caps: Vec<CapabilityProof>,
-        nonce: [u8; 16],
-    ) -> CanonicalAction {
-        let mut a = CanonicalAction {
-            version: crate::tcb::types::PROTOCOL_VERSION,
-            actor_id,
-            resource_hash,
-            required_rights,
-            capability_proofs: caps,
-            nonce,
-            timestamp: 1000,
-            requires_consent: false,
-            consent_proofs: vec![],
-            binding_hash: [0u8; 32],
-        };
-        a.binding_hash = a.compute_hash();
-        a
-    }
-
-    #[test]
-    fn permit_with_all_ones_nonce() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0xFF; 16]);
-        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
-    }
-
-    #[test]
-    fn permit_with_alternating_nonce() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let nonce: [u8; 16] = [0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55,
-                                0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA];
-        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], nonce);
-        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
-    }
-
-    #[test]
-    fn different_nonces_produce_different_binding_hashes() {
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-
-        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x01; 16]);
-        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x02; 16]);
-        let a3 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0xFF; 16]);
-
-        // All three actions differ ONLY in nonce — binding hashes must all differ.
-        assert_ne!(a1.binding_hash, a2.binding_hash);
-        assert_ne!(a2.binding_hash, a3.binding_hash);
-        assert_ne!(a1.binding_hash, a3.binding_hash);
-    }
-
-    #[test]
-    fn nonce_tamper_after_seal_detected() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0x42; 16]);
-        // Mutate nonce after sealing — binding_hash no longer matches
-        action.nonce = [0x99; 16];
-        assert!(matches!(
-            verify(&action, &root_vk, &trusted(), 1000),
-            Decision::Deny { reason: "canonical binding hash mismatch" }
-        ));
-    }
-
-    #[test]
-    fn replay_with_different_nonce_creates_distinct_action() {
-        let root_sk = SigningKey::generate(&mut OsRng);
-        let root_vk = root_sk.verifying_key();
-        let actor = [1u8; 32];
-        let resource = [2u8; 32];
-        let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-
-        // Two "replays" by an attacker must have different binding_hash even
-        // though everything else is identical — preventing exact replay.
-        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x11; 16]);
-        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0x22; 16]);
-        assert_ne!(a1.binding_hash, a2.binding_hash);
-        // Both still permit (independent valid actions, not replays of same nonce).
-        assert_eq!(verify(&a1, &root_vk, &trusted(), 1000), Decision::Permit);
-        assert_eq!(verify(&a2, &root_vk, &trusted(), 1000), Decision::Permit);
-    }
+    true
 }
+
+/// Every consent in the bundle is protocol v2 with the Ed25519 algorithm id.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == forall|j: int| 0 <= j < cs@.len() ==> #[trigger] format_ok_consent(cs@[j]),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn all_consents_v2(cs: &[ConsentRecord]) -> bool {
+    let mut j = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            j <= cs@.len(),
+            forall|m: int| 0 <= m < j ==> #[trigger] format_ok_consent(cs@[m]),
+        decreases cs@.len() - j,
+    ))]
+    while j < cs.len() {
+        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "engine_equiv_tests.rs"]
+mod equiv_tests;

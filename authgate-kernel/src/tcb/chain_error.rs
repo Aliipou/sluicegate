@@ -1,13 +1,13 @@
 //! Human-readable text of `dag::ChainError` (owner decision D3, 2026-12-25). Diagnostics only: no check of the chain
 //! walk depends on this file. The strings are exactly the `&'static str` reasons `validate_chain` returned before D3,
 //! so `Decision::Deny { reason }` from `engine::verify` is unchanged for every caller (tests: `chain_error_text`).
-//! Outside the Verus proof (`external`): it only maps an enum to a string literal.
+//! Verus-checked (no panic) because engine::verify_with calls it; it only maps an enum to a string literal.
 
 use super::ChainError;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_verify(external))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ChainError {
     /// The pre-D3 reason string for this error.
     pub const fn as_str(self) -> &'static str {

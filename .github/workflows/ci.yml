@@ -84,17 +84,17 @@ jobs:
           # contracts, no-op `proof!{..}` hints, ghost-only files such as dag_spec.rs) is not compiled by any cargo build
           # and is skipped (scripts/tcb_exec_loc.py). The next step proves the skipped spans hold no executable code.
           LOC="python3 ../scripts/tcb_exec_loc.py --count"
-          ENGINE=$($LOC src/tcb/engine.rs)
+          ENGINE=$($LOC src/tcb/engine.rs src/tcb/engine_spec.rs)
           DAG=$($LOC src/tcb/dag.rs src/tcb/dag_spec.rs)
           CG=$($LOC src/tcb/call_gate.rs)
           SEQ=$($LOC src/tcb/sequence.rs)
           TYPES=$($LOC src/tcb/types.rs)
-          python3 ../scripts/tcb_exec_loc.py src/tcb/engine.rs src/tcb/dag.rs src/tcb/dag_spec.rs src/tcb/call_gate.rs \
-            src/tcb/sequence.rs src/tcb/types.rs
+          python3 ../scripts/tcb_exec_loc.py src/tcb/engine.rs src/tcb/engine_spec.rs src/tcb/dag.rs src/tcb/dag_spec.rs \
+            src/tcb/call_gate.rs src/tcb/sequence.rs src/tcb/types.rs
           TOTAL=$((ENGINE + DAG + CG + SEQ + TYPES))
           CEILING=1500
           echo "TCB v2 LOC breakdown (executable lines):"
-          echo "  engine.rs    : $ENGINE"
+          echo "  engine.rs (+ghost engine_spec.rs): $ENGINE"
           echo "  dag.rs (+ghost dag_spec.rs): $DAG"
           echo "  call_gate.rs : $CG"
           echo "  sequence.rs  : $SEQ"
@@ -128,8 +128,8 @@ jobs:
 
       - name: TCB ghost exclusion is sound — ghost-stripped crate has the same MIR
         run: |
-          python3 ../scripts/tcb_exec_loc.py --strip-to "$RUNNER_TEMP/tcb-stripped" src/tcb/engine.rs src/tcb/dag.rs \
-            src/tcb/dag_spec.rs src/tcb/call_gate.rs src/tcb/sequence.rs src/tcb/types.rs
+          python3 ../scripts/tcb_exec_loc.py --strip-to "$RUNNER_TEMP/tcb-stripped" src/tcb/engine.rs src/tcb/engine_spec.rs \
+            src/tcb/dag.rs src/tcb/dag_spec.rs src/tcb/call_gate.rs src/tcb/sequence.rs src/tcb/types.rs src/tcb/consent.rs
           bash ../scripts/tcb_ghost_mir_check.sh . "$RUNNER_TEMP/tcb-stripped" "$RUNNER_TEMP/tcb-ghost-mir"
 
       - name: TCB v2 purity — no I/O, network, randomness, or semantic terms
