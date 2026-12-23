@@ -27,10 +27,20 @@
 /// | `invoke_model(tokens: i32) -> i32` | `RIGHT_MODEL_INVOKE` |
 /// | `spawn_agent(id: i32) -> i32`   | `RIGHT_SPAWN`         |
 ///
+/// `http_status`, `invoke_model` and `spawn_agent` have no mediated implementation yet:
+/// they are linked for their right but every call returns `HOST_DENIED` (-1).
+///
+/// Every run is bounded (`SandboxLimits`): fuel, memory and table size, output bytes.
+/// Each bound fails closed with a trap.
+///
 /// A tool that imports `write_byte` but was granted only `RIGHT_READ` will fail at
 /// instantiation. This happens before any WASM bytecode executes.
 #[cfg(feature = "sandbox")]
 pub use inner::*;
+
+#[cfg(all(test, feature = "sandbox"))]
+#[path = "sandbox_limits_tests.rs"]
+mod limits_tests;
 
 #[cfg(feature = "sandbox")]
 mod inner {
@@ -40,11 +50,44 @@ mod inner {
         RIGHT_MODEL_INVOKE, RIGHT_NETWORK, RIGHT_READ, RIGHT_SPAWN, RIGHT_WRITE,
     };
     use ed25519_dalek::VerifyingKey;
-    use wasmtime::{Caller, Engine, Linker, Module, Store};
+    use wasmtime::{
+        Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    };
+
+    /// Returned by a host function that has no mediated implementation (`http_status`,
+    /// `invoke_model`, `spawn_agent`): the call is denied, never answered with a fake success.
+    pub const HOST_DENIED: i32 = -1;
+
+    /// Resource bounds for one tool run. Every bound fails closed: running out of fuel traps,
+    /// memory or table growth past its cap traps, and output past its cap traps.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SandboxLimits {
+        /// Wasmtime fuel (about one unit per instruction) for the whole run.
+        pub fuel: u64,
+        /// Maximum size of each linear memory, in bytes.
+        pub max_memory_bytes: usize,
+        /// Maximum number of elements of each table.
+        pub max_table_elements: usize,
+        /// Maximum number of output bytes (`write_byte` calls).
+        pub max_output_bytes: usize,
+    }
+
+    impl Default for SandboxLimits {
+        fn default() -> Self {
+            Self {
+                fuel:               100_000_000,
+                max_memory_bytes:   64 << 20,
+                max_table_elements: 10_000,
+                max_output_bytes:   1 << 20,
+            }
+        }
+    }
 
     struct SandboxState {
-        input:  Vec<u8>,
-        output: Vec<u8>,
+        input:      Vec<u8>,
+        output:     Vec<u8>,
+        max_output: usize,
+        limits:     StoreLimits,
     }
 
     /// Result of a sandboxed tool execution.
@@ -94,15 +137,30 @@ mod inner {
     /// may call. Attempting to call an unlisted host function fails at instantiation.
     pub struct SandboxedExecutor {
         gate:   CallGate,
-        engine: Engine,
+        /// `Err` if the fuel-metered engine could not be built: every run then refuses.
+        engine: Result<Engine, String>,
+        limits: SandboxLimits,
     }
 
     impl SandboxedExecutor {
+        /// An executor with the default [`SandboxLimits`].
         pub fn new(root_key: VerifyingKey) -> Self {
+            Self::with_limits(root_key, SandboxLimits::default())
+        }
+
+        /// An executor with explicit resource limits.
+        pub fn with_limits(root_key: VerifyingKey, limits: SandboxLimits) -> Self {
+            let mut config = Config::new();
+            config.consume_fuel(true);
             Self {
                 gate:   CallGate::new(root_key),
-                engine: Engine::default(),
+                engine: Engine::new(&config).map_err(|e| format!("{e:#}")),
+                limits,
             }
+        }
+
+        pub fn limits(&self) -> SandboxLimits {
+            self.limits
         }
 
         /// Execute a WASM tool, gated by the capability proof in `action`.
@@ -124,18 +182,38 @@ mod inner {
         }
 
         fn run_sandboxed(&self, rights: Rights, wasm_bytes: &[u8], input: Vec<u8>) -> SandboxResult {
-            let module = match Module::from_binary(&self.engine, wasm_bytes) {
+            let engine = match &self.engine {
+                Ok(e)  => e,
+                Err(e) => return SandboxResult::RuntimeError(format!("engine unavailable: {e}")),
+            };
+            let module = match Module::from_binary(engine, wasm_bytes) {
                 Ok(m)  => m,
                 Err(e) => return SandboxResult::RuntimeError(format!("invalid wasm: {e}")),
             };
 
-            let linker = match self.build_linker(rights) {
+            let linker = match Self::build_linker(engine, rights) {
                 Ok(l)  => l,
                 Err(e) => return SandboxResult::RuntimeError(format!("linker error: {e}")),
             };
 
-            let state = SandboxState { input, output: Vec::new() };
-            let mut store = Store::new(&self.engine, state);
+            let l = self.limits;
+            let limits = StoreLimitsBuilder::new()
+                .memory_size(l.max_memory_bytes)
+                .table_elements(l.max_table_elements)
+                .instances(1)
+                .trap_on_grow_failure(true)
+                .build();
+            let state = SandboxState {
+                input,
+                output: Vec::new(),
+                max_output: l.max_output_bytes,
+                limits,
+            };
+            let mut store = Store::new(engine, state);
+            store.limiter(|s| &mut s.limits);
+            if let Err(e) = store.set_fuel(l.fuel) {
+                return SandboxResult::RuntimeError(format!("fuel unavailable: {e:#}"));
+            }
 
             let instance = match linker.instantiate(&mut store, &module) {
                 Ok(i)  => i,
@@ -152,19 +230,22 @@ mod inner {
                     let output = store.data().output.clone();
                     SandboxResult::Executed { output }
                 }
-                Err(e) => SandboxResult::RuntimeError(format!("trap: {e}")),
+                Err(e) => match e.downcast_ref::<Trap>() {
+                    Some(t) => SandboxResult::RuntimeError(format!("trap: {t}: {e:#}")),
+                    None    => SandboxResult::RuntimeError(format!("trap: {e:#}")),
+                },
             }
         }
 
-        fn build_linker(&self, rights: Rights) -> Result<Linker<SandboxState>, String> {
-            let mut linker = Linker::<SandboxState>::new(&self.engine);
+        fn build_linker(engine: &Engine, rights: Rights) -> Result<Linker<SandboxState>, String> {
+            let mut linker = Linker::<SandboxState>::new(engine);
 
             if rights & RIGHT_READ != 0 {
                 linker
                     .func_wrap("authgate", "read_byte", |caller: Caller<'_, SandboxState>, idx: i32| -> i32 {
-                        let s = caller.data();
-                        if idx < 0 || (idx as usize) >= s.input.len() { -1 }
-                        else { s.input[idx as usize] as i32 }
+                        usize::try_from(idx).ok()
+                            .and_then(|i| caller.data().input.get(i))
+                            .map_or(-1, |b| i32::from(*b))
                     })
                     .map_err(|e| e.to_string())?;
 
@@ -177,32 +258,39 @@ mod inner {
 
             if rights & RIGHT_WRITE != 0 {
                 linker
-                    .func_wrap("authgate", "write_byte", |mut caller: Caller<'_, SandboxState>, byte: i32| {
-                        caller.data_mut().output.push(byte as u8);
+                    .func_wrap("authgate", "write_byte", |mut caller: Caller<'_, SandboxState>, byte: i32| -> wasmtime::Result<()> {
+                        let s = caller.data_mut();
+                        if s.output.len() >= s.max_output {
+                            return Err(wasmtime::Error::msg("output limit exceeded"));
+                        }
+                        s.output.push(byte as u8);
+                        Ok(())
                     })
                     .map_err(|e| e.to_string())?;
             }
 
+            // No mediated implementation exists for these: linked (so the rights check above
+            // still decides instantiation) but every call is denied with HOST_DENIED.
             if rights & RIGHT_NETWORK != 0 {
                 linker
                     .func_wrap("authgate", "http_status", |_: Caller<'_, SandboxState>| -> i32 {
-                        200i32
+                        HOST_DENIED
                     })
                     .map_err(|e| e.to_string())?;
             }
 
             if rights & RIGHT_MODEL_INVOKE != 0 {
                 linker
-                    .func_wrap("authgate", "invoke_model", |_: Caller<'_, SandboxState>, tokens: i32| -> i32 {
-                        tokens
+                    .func_wrap("authgate", "invoke_model", |_: Caller<'_, SandboxState>, _tokens: i32| -> i32 {
+                        HOST_DENIED
                     })
                     .map_err(|e| e.to_string())?;
             }
 
             if rights & RIGHT_SPAWN != 0 {
                 linker
-                    .func_wrap("authgate", "spawn_agent", |_: Caller<'_, SandboxState>, id: i32| -> i32 {
-                        id
+                    .func_wrap("authgate", "spawn_agent", |_: Caller<'_, SandboxState>, _id: i32| -> i32 {
+                        HOST_DENIED
                     })
                     .map_err(|e| e.to_string())?;
             }
