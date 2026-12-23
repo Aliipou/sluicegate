@@ -2,7 +2,11 @@ name: Apalache (symbolic model checking)
 
 # Symbolic checking of the AuthGateV3 TLA+ model with Apalache (SMT-based), on top of
 # TLC's explicit-state run in formal.yml: every trace of APA_LENGTH steps with logs of
-# any size (TLC: one-entry log), and an inductive invariant (unbounded for the instance).
+# any size (TLC: one-entry log), and an inductive invariant covering traces of every
+# length. Both hold for the finite instance in APA_AuthGateV3.tla only (its caps,
+# actions, epochs 0..2, chain depth <= 2), not for the protocol in general. That
+# instance varies rights, expiry and resource (TLC's MC fixes them, which makes the
+# subset, expiry and resource guards constant-true there).
 # scripts/apalache/run.sh also runs witness queries and violated-invariant fixtures that
 # MUST fail; a skipped or errored check fails the gate.
 on:

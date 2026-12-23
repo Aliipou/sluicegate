@@ -1,10 +1,18 @@
 name: Mutation testing (cargo-mutants, TCB)
 
-# DOS-A07: every mutant of the security-critical TCB files must be killed by a test.
-# A MISSED or TIMEOUT mutant fails the gate unless mutants-allowlist.txt lists it with a
-# written justification (the allowlist starts empty). Mutants run in a scratch copy of
-# the tree (no --in-place). The gate runs in the verdict job, which always runs and fails
-# if any shard is missing.
+# DOS-A07: every mutant of the mutated TCB files must be killed by a test.
+# Mutated (the --file list below): src/tcb/dag.rs, engine.rs, call_gate.rs, types.rs
+# (signing messages, canonical bytes, binding hash, rights bits) and consent.rs.
+# Not mutated, and why:
+#   * src/tcb/mod.rs: module declarations and docs only; cargo-mutants generates no mutant.
+#   * src/tcb/sequence.rs: not compiled. tcb/mod.rs does not declare it; the live
+#     SequenceContext is crate::sequence (src/sequence.rs), which mod.rs documents as
+#     outside the TCB (it records, it enforces nothing).
+#   * src/tcb/*tests*.rs, consent_redteam.rs: test code.
+# A MISSED or TIMEOUT mutant fails the gate unless mutants-allowlist.txt lists it, keyed
+# by file:line:col and mutation, with a written justification. Mutants run in a scratch
+# copy of the tree (no --in-place). The gate runs in the verdict job, which always runs
+# and fails if any shard is missing, has no successful baseline, or tested nothing.
 on:
   push:
     branches: [main]
@@ -61,6 +69,7 @@ jobs:
           set +e
           cargo mutants --no-default-features \
             --file src/tcb/dag.rs --file src/tcb/engine.rs --file src/tcb/call_gate.rs \
+            --file src/tcb/types.rs --file src/tcb/consent.rs \
             --timeout 300 --shard "${{ matrix.shard }}/${SHARDS}" \
             --output "$RUNNER_TEMP/shard-${{ matrix.shard }}" -vV
           rc=$?

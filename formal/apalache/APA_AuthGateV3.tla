@@ -3,9 +3,9 @@
   Apalache (symbolic) model of AuthGateV3 + MC_AuthGateV3 (formal/AuthGateV3.tla,
   formal/MC_AuthGateV3.tla), for `apalache-mc check`.
 
-  Same instance, same transitions, same invariants as the TLC run. The changes
-  are only those Apalache's type system and SMT encoding need, each listed here
-  so a reviewer can check them against the TLC spec line by line:
+  Same transitions and the same ten invariants as the TLC run, on a LARGER
+  instance (A8) plus one added invariant (A9). Every change is listed here so a
+  reviewer can check it against the TLC spec line by line:
 
    A1. Type annotations (@type / @typeAlias). TLC ignores them.
    A2. The MC constants (Actors, ProofHashes, Hash, MaxChainDepth, ...) are
@@ -28,13 +28,37 @@
        Len(audit_log) <= 1 state constraint: logs of any length are covered.
    A7. TypeInvariant ranges are the finite MC ranges (Nat -> 0..MaxEpoch) so the
        same predicate can seed the inductive check.
+   A8. Non-vacuous instance. In MC_AuthGateV3 every cap has rights {"READ"},
+       expiry 2 and resource "r1", with one resource and now in 0..2, so the
+       subset, expiry and resource guards are constant-true there and
+       Attenuation / ResourceBinding hold vacuously. Here caps vary in rights
+       (strict subsets exist), expiry (ShortCap expires inside the time range)
+       and resource (r1, r2), and six actions exercise each guard both ways
+       (see MCActions). Cap() and Act() take these as parameters; the nine
+       original MC caps/actions keep their MC values. `now` is the action's
+       timestamp (ExecuteVerify(a, a.timestamp)) instead of a free 0..MaxEpoch:
+       for the original caps (expiry 2 >= every now) the decision is the same,
+       and the audit entry then records the time it was decided at. Proof hashes
+       stay unique within every bundle (FindParent needs that) but are reused
+       across bundles as names: revoking a name revokes every cap carrying it,
+       which only adds behaviours.
+   A9. ExpiryBinding (added; the MC has no expiry invariant): every Permit was
+       decided while the actor's caps were unexpired. PermitSoundness also
+       requires c.expiry >= timestamp for its witness cap.
 
-  Checks (scripts/apalache/run.sh):
+  Checks (scripts/apalache/run.sh). All results hold for THIS finite instance
+  only (its actors, caps, actions, epochs 0..2, chains of depth <= 2), not for
+  the protocol in general:
    * bounded:   init = Init, inv = Safety, --length=N (TLC: depth 9 with a
                 one-entry log; here every trace of N steps, any log size).
-   * inductive: IndInv is inductive (Init => IndInv; IndInv /\ Next => IndInv')
-                and IndInv => Safety: Safety holds in EVERY reachable state,
-                for traces of any length (unbounded, for this finite instance).
+   * inductive: IndInv = TypeOK /\ Safety. Base: Init => IndInv. Step:
+                IndInv /\ Next => IndInv', checked from an ARBITRARY state
+                satisfying IndInv, so with the base it covers traces of every
+                length of this instance. IndInv => Safety is true by definition
+                (IndInv contains Safety); run.sh runs it only as a sanity check,
+                it carries no evidence. No auxiliary invariant was needed: Safety
+                is inductive relative to TypeOK. fixture-norevoke-inductive shows
+                the step check is not vacuous (a broken model fails it).
 *)
 EXTENDS Integers, FiniteSets, Apalache
 
@@ -50,7 +74,7 @@ APA_AuthGateV3_aliases == TRUE
 
 \* ── A2: the MC instance ─────────────────────────────────────────────────────
 Actors        == {"a0", "a1", "a2", "a3"}
-Resources     == {"r1"}
+Resources     == {"r1", "r2"}
 ProofHashes   == {"h1", "h2", "h3", "h4", "h5"}
 PublicKeys    == {"pk0", "pk1", "pk2", "pk3"}
 RootKey       == "pk0"
@@ -67,34 +91,56 @@ Hash(k) ==
     [] k = "pk2" -> "a2"
     [] OTHER     -> "a3"
 
-\* @type: (Str, Str, Int, Str, Str, Str, Bool) => $cap;
-Cap(ph, subj, ep, itype, parent, pk, sig) ==
-  [ proof_hash |-> ph, subject_id |-> subj, resource_hash |-> "r1",
-    rights |-> {"READ"}, expiry |-> 2, epoch |-> ep, issuer_type |-> itype,
+\* @type: (Str, Str, Str, Set(Str), Int, Int, Str, Str, Str, Bool) => $cap;
+Cap(ph, subj, res, rts, exp, ep, itype, parent, pk, sig) ==
+  [ proof_hash |-> ph, subject_id |-> subj, resource_hash |-> res,
+    rights |-> rts, expiry |-> exp, epoch |-> ep, issuer_type |-> itype,
     parent_hash |-> parent, issuer_pubkey |-> pk, sig_valid |-> sig ]
 
-RootCap              == Cap("h1", "a1", 1, "Root",      "",   "pk0", TRUE)
-DelegCap             == Cap("h2", "a2", 1, "Delegated", "h1", "pk1", TRUE)
-StaleCap             == Cap("h3", "a1", 0, "Root",      "",   "pk0", TRUE)
-BadSigCap            == Cap("h4", "a1", 1, "Root",      "",   "pk0", FALSE)
-ImpersonationCap     == Cap("h5", "a2", 1, "Delegated", "h1", "pk3", TRUE)
-StaleIntermediateCap == Cap("h5", "a2", 0, "Delegated", "h1", "pk1", TRUE)
+R == {"READ"}
+RW == {"READ", "WRITE"}
 
-\* @type: (Str, Set(Str), Int, Set($cap), Bool) => $action;
-Act(actor, req, mep, bundle, bind) ==
-  [ actor_id |-> actor, resource_hash |-> "r1", required_rights |-> req,
-    min_epoch |-> mep, timestamp |-> 1, cap_bundle |-> bundle, binding_valid |-> bind ]
+\* The nine MC_AuthGateV3 caps (resource r1, rights READ, expiry 2).
+RootCap              == Cap("h1", "a1", "r1", R, 2, 1, "Root",      "",   "pk0", TRUE)
+DelegCap             == Cap("h2", "a2", "r1", R, 2, 1, "Delegated", "h1", "pk1", TRUE)
+StaleCap             == Cap("h3", "a1", "r1", R, 2, 0, "Root",      "",   "pk0", TRUE)
+BadSigCap            == Cap("h4", "a1", "r1", R, 2, 1, "Root",      "",   "pk0", FALSE)
+ImpersonationCap     == Cap("h5", "a2", "r1", R, 2, 1, "Delegated", "h1", "pk3", TRUE)
+StaleIntermediateCap == Cap("h5", "a2", "r1", R, 2, 0, "Delegated", "h1", "pk1", TRUE)
+\* A8: caps that make the subset, expiry and resource guards matter.
+WideRootCap          == Cap("h1", "a1", "r1", RW, 2, 1, "Root",      "",   "pk0", TRUE)
+NarrowDelegCap       == Cap("h2", "a2", "r1", R,  2, 1, "Delegated", "h1", "pk1", TRUE)
+EscalDelegCap        == Cap("h2", "a2", "r1", RW, 2, 1, "Delegated", "h1", "pk1", TRUE)
+ShortCap             == Cap("h3", "a1", "r1", R,  0, 1, "Root",      "",   "pk0", TRUE)
+R2Cap                == Cap("h4", "a1", "r2", R,  2, 1, "Root",      "",   "pk0", TRUE)
+
+\* @type: (Str, Str, Set(Str), Int, Int, Set($cap), Bool) => $action;
+Act(actor, res, req, mep, ts, bundle, bind) ==
+  [ actor_id |-> actor, resource_hash |-> res, required_rights |-> req,
+    min_epoch |-> mep, timestamp |-> ts, cap_bundle |-> bundle, binding_valid |-> bind ]
+
+NarrowDelegAction   == Act("a2", "r1", R,         1, 1, {NarrowDelegCap, WideRootCap}, TRUE)
+EscalDelegAction    == Act("a2", "r1", {"WRITE"}, 1, 1, {EscalDelegCap, RootCap}, TRUE)
+ShortLiveAction     == Act("a1", "r1", R,         1, 0, {ShortCap}, TRUE)
+ShortExpiredAction  == Act("a1", "r1", R,         1, 2, {ShortCap}, TRUE)
+R2Action            == Act("a1", "r2", R,         1, 1, {R2Cap}, TRUE)
+WrongResourceAction == Act("a1", "r1", R,         1, 1, {R2Cap}, TRUE)
 
 MCActions == {
-  Act("a1", {"READ"},  1, {RootCap}, TRUE),                         \* ValidAction
-  Act("a2", {"READ"},  1, {DelegCap, RootCap}, TRUE),               \* DelegatedAction
-  Act("a1", {"READ"},  2, {StaleCap}, TRUE),                        \* StaleEpochAction
-  Act("a1", {"READ"},  1, {BadSigCap}, TRUE),                       \* BadSigAction
-  Act("a2", {"READ"},  1, {ImpersonationCap, RootCap}, TRUE),       \* ImpersonationAction
-  Act("a3", {"READ"},  1, {RootCap}, TRUE),                         \* WrongActorAction
-  Act("a1", {"READ"},  1, {RootCap}, FALSE),                        \* TamperedAction
-  Act("a1", {"WRITE"}, 1, {RootCap}, TRUE),                         \* EscalationAction
-  Act("a2", {"READ"},  1, {StaleIntermediateCap, RootCap}, TRUE)    \* StaleIntermediateAction
+  Act("a1", "r1", {"READ"},  1, 1, {RootCap}, TRUE),                      \* ValidAction
+  Act("a2", "r1", {"READ"},  1, 1, {DelegCap, RootCap}, TRUE),            \* DelegatedAction
+  Act("a1", "r1", {"READ"},  2, 1, {StaleCap}, TRUE),                     \* StaleEpochAction
+  Act("a1", "r1", {"READ"},  1, 1, {BadSigCap}, TRUE),                    \* BadSigAction
+  Act("a2", "r1", {"READ"},  1, 1, {ImpersonationCap, RootCap}, TRUE),    \* ImpersonationAction
+  Act("a3", "r1", {"READ"},  1, 1, {RootCap}, TRUE),                      \* WrongActorAction
+  Act("a1", "r1", {"READ"},  1, 1, {RootCap}, FALSE),                     \* TamperedAction
+  Act("a1", "r1", {"WRITE"}, 1, 1, {RootCap}, TRUE),                      \* EscalationAction
+  Act("a2", "r1", {"READ"},  1, 1, {StaleIntermediateCap, RootCap}, TRUE),\* StaleIntermediateAction
+  \* A8 (expected decision): strict-subset delegation (Permit), delegation that
+  \* widens rights (Deny), expiry 0 used at 0 (Permit) and at 2 (Deny), a cap
+  \* on r2 used for r2 (Permit) and for r1 (Deny).
+  NarrowDelegAction, EscalDelegAction, ShortLiveAction, ShortExpiredAction,
+  R2Action, WrongResourceAction
 }
 
 \* ── Chain validation (AuthGateV3 ValidChain; A4) ────────────────────────────
@@ -186,7 +232,7 @@ ExecuteVerify(action, now) ==
 Next ==
   \/ \E e \in 0..MaxEpoch : AdvanceEpoch(e)
   \/ \E h \in ProofHashes : Revoke(h)
-  \/ \E a \in MCActions : \E t \in 0..MaxEpoch : ExecuteVerify(a, t)
+  \/ \E a \in MCActions : ExecuteVerify(a, a.timestamp)   \* A8
 
 \* ── Invariants (AuthGateV3, over a set-valued log; A5, A6, A7) ─────────────
 Entries == [action : MCActions, decision : Decision, revoked_at : SUBSET ProofHashes]
@@ -233,6 +279,12 @@ ResourceBinding ==
     \A c \in e.action.cap_bundle :
       c.subject_id = e.action.actor_id => c.resource_hash = e.action.resource_hash
 
+\* A9 (added): the actor's caps were unexpired when the Permit was decided.
+ExpiryBinding ==
+  \A e \in audit_log : IsPermit(e) =>
+    \A c \in e.action.cap_bundle :
+      c.subject_id = e.action.actor_id => c.expiry >= e.action.timestamp
+
 ChainEpoch ==
   \A e \in audit_log : IsPermit(e) =>
     \A c \in e.action.cap_bundle :
@@ -249,6 +301,7 @@ PermitSoundness ==
       /\ c.subject_id = e.action.actor_id
       /\ c.resource_hash = e.action.resource_hash
       /\ c.epoch >= e.action.min_epoch
+      /\ c.expiry >= e.action.timestamp
       /\ ValidChain(c, e.action.cap_bundle, e.action.min_epoch)
       /\ e.action.required_rights \subseteq c.rights
       /\ c.proof_hash \notin e.revoked_at
@@ -261,13 +314,15 @@ BigSafety ==
   /\ RevocationSafety
   /\ CompositionMono
   /\ ResourceBinding
+  /\ ExpiryBinding
   /\ ChainEpoch
   /\ ChainComplete
 
-\* The ten invariants of MC_AuthGateV3.cfg.
+\* The ten invariants of MC_AuthGateV3.cfg plus ExpiryBinding (A9).
 Safety == BigSafety /\ PermitSoundness
 
-\* Inductive strengthening. Safety is already inductive for this model: every
+\* Inductive invariant. IndInv => Safety is definitional (IndInv contains Safety).
+\* What the step check establishes is that Safety is inductive relative to TypeOK: every
 \* invariant is a per-entry fact that the step creating the entry establishes,
 \* and AdvanceEpoch / Revoke do not touch existing entries (revoked_at is a
 \* snapshot). The type part bounds every variable so the inductive check can
@@ -283,6 +338,10 @@ IndInv == TypeOK /\ Safety
 \* Non-vacuity witnesses: each must be VIOLATED (a Permit is reachable, also via
 \* a 2-node chain, and a revocation is reachable), checked by run.sh.
 NoPermit == \A e \in audit_log : ~IsPermit(e)
+\* A8 witnesses: the Permit side of each varied guard is reachable.
+NoStrictSubsetPermit == \A e \in audit_log : ~(IsPermit(e) /\ e.action = NarrowDelegAction)
+NoShortLivePermit    == \A e \in audit_log : ~(IsPermit(e) /\ e.action = ShortLiveAction)
+NoR2Permit           == \A e \in audit_log : ~(IsPermit(e) /\ e.action = R2Action)
 NoDelegatedPermit == \A e \in audit_log : IsPermit(e) => e.action.actor_id /= "a2"
 NoRevokedDeny ==
   \A e \in audit_log : ~(e.decision = "Deny" /\ e.revoked_at /= {} /\ e.action.actor_id = "a1"

@@ -1,4 +1,6 @@
-# cargo-mutants allowlist (scripts/mutants/gate.py). Starts EMPTY.
-# One entry per line:  <file>: <mutation description>  |  <written justification>
-# (the mutant name as cargo-mutants prints it, without :line:col). A missed or timed-out
-# mutant not listed here fails .github/workflows/mutants.yml; a stale entry fails it too.
+# cargo-mutants allowlist (scripts/mutants/gate.py).
+# One entry per line:  <file>:<line>:<col>: <mutation description> | <written justification>
+# (the full mutant name as cargo-mutants prints it, location included). An entry allows
+# exactly that one mutant. A missed or timed-out mutant not listed here fails
+# .github/workflows/mutants.yml; a stale entry (no such surviving mutant) fails it too.
+src/tcb/types.rs:16:44: replace << with >> | equivalent: RIGHT_READ = 1 << 0 and 1 >> 0 are both 1; no test can tell them apart.
