@@ -60,17 +60,25 @@ jobs:
           command -v cargo-refinedrust
       - name: Install Rocq, Iris and the RefinedRust type system + stdlib (opam)
         run: |
+          set -x
           [ -d ~/.opam ] && [ -f ~/.opam/config ] || opam init --bare -y --disable-sandboxing
           opam switch list | grep -q '^\W*refinedrust\b' || \
             opam switch create refinedrust --packages=ocaml-variants.4.14.2+options,ocaml-option-flambda -y
           opam switch set refinedrust
           eval "$(opam env --switch=refinedrust)"
-          if ! opam list --installed refinedrust-stdlib 2>/dev/null | grep -q refinedrust-stdlib; then
-            REFINEDRUST_ROOT=.rr ./.rr/scripts/setup-coq.sh 2>&1 | tail -30
-            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-typesystem.sh 2>&1 | tail -30
-            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-stdlib.sh 2>&1 | tail -30
+          # Exact-name check. (`opam list --installed X` prints a "# Packages matching: ... name-match(X)" header
+          # even when X is absent (most likely cause), so the old grep matched: run 51321383707 seemingly skipped the
+          # install and then failed silently on the final grep under pipefail.)
+          installed() { opam list --installed --short --columns=name | grep -qx "$1"; }
+          if ! installed refinedrust-stdlib; then
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/setup-coq.sh 2>&1 | tail -60
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-typesystem.sh 2>&1 | tail -60
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-stdlib.sh 2>&1 | tail -60
           fi
-          opam list --installed | grep -E 'rocq-core|rocq-iris |refinedrust' | tee -a "$GITHUB_STEP_SUMMARY"
+          for p in rocq-core refinedrust refinedrust-stdlib; do
+            installed "$p" || { echo "::error::opam package $p is not installed after setup"; exit 1; }
+          done
+          opam list --installed --columns=name,version rocq-core rocq-iris refinedrust refinedrust-stdlib | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Spec theory builds (Chain.v, no axioms)
         working-directory: formal/refinedrust
