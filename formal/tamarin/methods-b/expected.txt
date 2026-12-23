@@ -1,0 +1,29 @@
+# variant | lemma | required result
+# Correct model: EVERY lemma in the theory must appear here as verified (check.sh also fails if the
+# summary lists a lemma that is missing from this table).
+CORRECT exec_root_grant_accepted verified
+CORRECT exec_honest_delegation_accepted verified
+CORRECT exec_two_delegations_accepted verified
+CORRECT exec_accept_after_epoch_bump verified
+CORRECT exec_accept_after_compromise verified
+CORRECT exec_consent_and_revocation_signed verified
+CORRECT walk_rights_inv verified
+CORRECT walk_resource_inv verified
+CORRECT non_amplification verified
+CORRECT no_resource_substitution verified
+CORRECT no_issuer_substitution verified
+CORRECT root_grant_authentic verified
+CORRECT no_cross_context_consent verified
+CORRECT no_cross_context_revocation verified
+CORRECT capability_signature_context verified
+CORRECT revocation_after_epoch_bump verified
+CORRECT expired_root_grant_unusable verified
+CORRECT parent_substitution_impossible verified
+# Broken variants: the named lemma must be FALSIFIED with an attack trace.
+BROKEN_NO_PARENT_HASH parent_substitution_impossible falsified
+BROKEN_NO_ISSUER_BINDING no_issuer_substitution falsified
+BROKEN_NO_ATTENUATION walk_rights_inv falsified
+BROKEN_NO_ATTENUATION non_amplification falsified
+BROKEN_NO_RESOURCE_PROP walk_resource_inv falsified
+BROKEN_NO_RESOURCE_PROP no_resource_substitution falsified
+BROKEN_ADVERSARY_MIN_EPOCH revocation_after_epoch_bump falsified

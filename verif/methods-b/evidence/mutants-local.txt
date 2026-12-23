@@ -1,0 +1,19 @@
+base 80b28edadd42caa034290198e7567620fcdd866e rustc rustc 1.96.0 (ac68faa20 2026-05-25)
+$ bash verif/methods-b/mutants.sh
+== baseline (unmutated) must PASS
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 48.63s
+
+KILLED   M01_no_attenuation  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M02_parent_by_label_only  DIFFERENTIAL: kernel validate_chain = Err
+KILLED   M03_no_issuer_binding  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M04_no_resource_prop  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M05_no_chain_epoch  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M06_no_chain_expiry  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M07_no_leaf_content_hash  DIFFERENTIAL
+KILLED   M08_no_delegate_right  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+KILLED   M09_no_intermediate_sig  MUTATION: one-byte change MutSpec { node: 16, field: 3, byte: 0, mask: 1, mode: 2 } in a signed field was ACCEPTED by validate_chain
+KILLED   M10_no_root_sig  MUTATION: one-byte change MutSpec { node: 0, field: 0, byte: 0, mask: 1, mode: 1 } in a signed field was ACCEPTED by validate_chain
+KILLED   M11_depth_off_by_one  INVARIANT: kernel accepted a chain for which no independently valid witness exists 
+MUTANTS: all killed
+EXIT 0

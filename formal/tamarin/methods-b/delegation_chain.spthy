@@ -1,0 +1,289 @@
+/*
+ METHODS-B (SG-P02 / SG-A05 / SG-P03): symbolic (Dolev-Yao) model of the Sluicegate delegation chain
+ Issuer -> Capability -> Delegate, as validated by authgate-kernel/src/tcb/dag.rs::validate_chain and
+ engine.rs::verify on sluicegate origin/main 80b28ed.
+
+ Modelled faithfully from the shipped code:
+   * signing_message  = subject_id || resource_hash || rights || expiry || epoch || issuer || issuer_pubkey,
+     issuer = 0x00 (Root) | 0x01 || parent_hash (Delegated). NO domain tag (there is none in the code);
+     capability, revocation and consent messages are told apart only by their fixed field layouts
+     (121/153 vs 40 vs 193 bytes), modelled as tuples of different shape (security_assumptions.md A3).
+   * content hash     = SHA-256(0^32 || subject || resource || rights || expiry || epoch || signature ||
+     issuer_pubkey). The issuer field is NOT in it (bound only via the signature); modelled exactly so.
+   * parent lookup    = a bundle entry whose stored id == parent_hash AND whose recomputed content hash ==
+     parent_hash (PR #31). The bundle is adversary-supplied: the parent arrives from the network.
+   * issuer binding   = SHA-256(issuer_pubkey) == parent.subject_id (AT-5.1);
+     resource propagation child.resource == parent.resource; attenuation child.rights ⊆ parent.rights;
+     parent holds DELEGATE; every node unexpired and epoch >= min_epoch; the root node verifies under the
+     trusted root key.
+   * epoch revocation = advancing the epoch retires every earlier epoch; min_epoch is the TRUSTED current
+     epoch (variant BROKEN_ADVERSARY_MIN_EPOCH lets the action's author choose it, as the API does today:
+     finding MB-F1).
+
+ Abstractions (security_assumptions.md lists all of them):
+   * Rights: the bitmask check (c & !p) == 0 is a conjunction of independent per-bit checks. The model
+     tracks one generic right bit X and the DELEGATE bit D: rights in {'XD','XN','0D','0N'} with the product
+     order. Each bit of the real mask behaves like X.
+   * Time and epochs: expiry values are fresh names that an Expire rule can retire; epochs are fresh names
+     advanced by Bump. All node checks are evaluated at the acceptance instant (as with the single `now`
+     and `min_epoch` of one verify call). Adversary-chosen expiries/epochs never retire (= u64::MAX /
+     future epochs): an over-approximation in the adversary's favour.
+   * The 17-node depth limit is not modelled (chains are unbounded): more traces, so sound for safety.
+   * The root key is never compromised; every principal key may be (Reveal), and the adversary may also
+     act under keys it generates itself.
+   * Signatures are perfect (symbolic): EUF-CMA plus strong message binding. ed25519-dalek's non-strict
+     verify does NOT give that for small-order keys (finding MB-F4); such a key is equivalent to a
+     revealed key, which the model already grants the adversary.
+
+ Variants (-D flags; each must FALSIFY the lemma(s) named in expected.txt):
+   BROKEN_NO_PARENT_HASH      parent found by its stored label only (pre-PR-31, RT31 class)
+   BROKEN_NO_ISSUER_BINDING   drop SHA-256(issuer_pubkey) == parent.subject_id (pre-AT-5.1)
+   BROKEN_NO_ATTENUATION      drop child.rights ⊆ parent.rights
+   BROKEN_NO_RESOURCE_PROP    drop child.resource == parent.resource
+   BROKEN_ADVERSARY_MIN_EPOCH min_epoch chosen by the action's author (no epoch check binds)
+*/
+theory sluicegate_delegation_chain
+begin
+
+builtins: signing, hashing
+
+/* ---------------------------------------------------------------- restrictions */
+
+restriction Eq:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+restriction OnlyOnce:
+  "All x #i #j. OnlyOnce(x) @ #i & OnlyOnce(x) @ #j ==> #i = #j"
+
+restriction rights_domain:
+  "All r #i. IsRights(r) @ #i ==> (r = 'XD' | r = 'XN' | r = '0D' | r = '0N')"
+
+restriction rights_leq:
+  "All c p #i. Leq(c, p) @ #i ==>
+     (c = p | c = '0N' | (c = 'XN' & p = 'XD') | (c = '0D' & p = 'XD'))"
+
+restriction holds_delegate:
+  "All r #i. HasDeleg(r) @ #i ==> (r = 'XD' | r = '0D')"
+
+restriction unexpired_at_accept:
+  "All sid exp ep ls lres lr #k #i.
+     NodeOK(sid, exp, ep) @ #k & Accept(sid, ls, lres, lr) @ #i
+     ==> not (Ex #j. Expired(exp) @ #j & #j < #i)"
+
+#ifndef BROKEN_ADVERSARY_MIN_EPOCH
+restriction epoch_current_at_accept:
+  "All sid exp ep ls lres lr #k #i.
+     NodeOK(sid, exp, ep) @ #k & Accept(sid, ls, lres, lr) @ #i
+     ==> not (Ex n #j. Bump(ep, n) @ #j & #j < #i)"
+#endif
+
+/* ---------------------------------------------------------------- setup, keys, clock */
+
+rule Root_Setup:
+  [ Fr(~rk) ] --[ OnlyOnce('root') ]-> [ !RootLtk(~rk), !RootPk(pk(~rk)), Out(pk(~rk)) ]
+
+rule Epoch_Init:
+  [ Fr(~e) ] --[ OnlyOnce('epoch') ]-> [ CurEpoch(~e), Out(~e) ]
+
+// Epoch revocation: the trusted host advances the epoch; every earlier epoch is retired.
+rule Epoch_Bump:
+  [ CurEpoch(e), Fr(~n) ] --[ Bump(e, ~n) ]-> [ CurEpoch(~n), Out(~n) ]
+
+rule Clock_Expire:
+  [ !Expiry(x) ] --[ Expired(x) ]-> [ ]
+
+// A principal is identified by subject_id = SHA-256(pubkey).
+rule Principal_Register:
+  [ Fr(~k) ] --[ Principal(h(pk(~k))) ]-> [ !Ltk(~k), Out(pk(~k)) ]
+
+// Key compromise of any NON-root key.
+rule Principal_Reveal:
+  [ !Ltk(k) ] --[ Compromised(h(pk(k))) ]-> [ Out(k) ]
+
+/* ---------------------------------------------------------------- honest issuers */
+
+// The root grants whatever the adversary asks for, to whom it asks, in the current epoch.
+rule Root_Grant:
+  let m = <subj, $R, rts, ~exp, ep, 'root', rpk> in
+  [ !RootLtk(rk), !RootPk(rpk), In(<subj, $R, rts>), Fr(~exp), CurEpoch(ep) ]
+  --[ IsRights(rts), RootGrant(m, $R, rts, ep, subj), RootGrantExp(m, ~exp) ]->
+  [ CurEpoch(ep), !Expiry(~exp), Out(<m, sign(m, rk)>) ]
+
+// An honest holder delegates from a capability issued to it (it does not validate that capability;
+// the verifier does). Child: adversary-chosen subject and rights, the parent's resource, committed to
+// the parent by content hash.
+rule Delegate:
+  let me  = h(pk(k))
+      pm  = <me, pres, prts, pexp, pep, piss, pipk>
+      pch = h(<'zero', me, pres, prts, pexp, pep, psig, pipk>)
+      m   = <subj, pres, rts, ~exp, ep, <'deleg', pch>, pk(k)>
+  in
+  [ !Ltk(k), In(<pm, psig>), In(<subj, rts>), Fr(~exp), CurEpoch(ep) ]
+  --[ IsRights(rts), Delegated(me, m, pch, rts, pres, subj) ]->
+  [ CurEpoch(ep), !Expiry(~exp), Out(<m, sign(m, k)>) ]
+
+// The same principal keys also sign consent records (consent.rs), with no domain tag.
+rule Consent_Sign:
+  let me  = h(pk(k))
+      cid = h(<me, $G, $R, rts, ~n>)
+      cm  = <me, $G, $R, rts, ~cexp, 'revocable', ~n, cid, pk(k)>
+  in
+  [ !Ltk(k), In(<$G, $R, rts>), Fr(~cexp), Fr(~n) ]
+  --[ IsRights(rts), ConsentSigned(me, cm) ]->
+  [ Out(<cm, sign(cm, k)>) ]
+
+// The root key also signs revocations: target_proof_hash || revoked_at, no domain tag.
+rule Root_Revoke:
+  let rm = <t, $ts> in
+  [ !RootLtk(rk), In(<t, $ts>) ]
+  --[ RevokeSigned(rm) ]->
+  [ Out(<rm, sign(rm, rk)>) ]
+
+/* ---------------------------------------------------------------- the verifier (validate_chain) */
+
+// Leaf: the actor's capability. Its subject/resource/rights are what the decision is about.
+rule V_Leaf:
+  let m = <subj, res, rts, exp, ep, iss, ipk> in
+  [ In(<m, sig>), Fr(~sid) ]
+  --[ IsRights(rts), VStart(~sid, subj, res, rts), WalkR(~sid, rts, rts, res, res) ]->
+  [ Walk(~sid, subj, res, rts, m, sig) ]
+
+// Current node is delegated: verify it under its own issuer key, find the parent, check the link.
+rule V_Step:
+  let mc  = <subj, res, rts, exp, ep, <'deleg', ph>, ipk>
+      mp  = <psubj, pres, prts, pexp, pep, piss, pipk>
+      pch = h(<'zero', psubj, pres, prts, pexp, pep, psig, pipk>)
+  in
+  [ Walk(sid, ls, lres, lr, mc, sig), In(<plbl, mp, psig>) ]
+  --[ Eq(verify(sig, mc, ipk), true),
+      NodeOK(sid, exp, ep),
+      Eq(plbl, ph),
+#ifndef BROKEN_NO_PARENT_HASH
+      Eq(pch, ph),
+#endif
+#ifndef BROKEN_NO_RESOURCE_PROP
+      Eq(res, pres),
+#endif
+#ifndef BROKEN_NO_ISSUER_BINDING
+      Eq(h(ipk), psubj),
+#endif
+#ifndef BROKEN_NO_ATTENUATION
+      Leq(rts, prts),
+#endif
+      HasDeleg(prts),
+      IsRights(prts),
+      ParentLink(sid, ph, pch),
+      StepBy(sid, psubj, mc),
+      DelegSigOK(sid, mc, ipk),
+      WalkR(sid, lr, prts, lres, pres) ]->
+  [ Walk(sid, ls, lres, lr, mp, psig) ]
+
+// Current node is the root grant: verify under the trusted root key and decide.
+rule V_Root:
+  let m = <subj, res, rts, exp, ep, 'root', ipk> in
+  [ Walk(sid, ls, lres, lr, m, sig), !RootPk(rpk) ]
+  --[ Eq(verify(sig, m, rpk), true),
+      NodeOK(sid, exp, ep),
+      AcceptRoot(sid, m, rts, res, ep),
+      AcceptChain(sid, lr, rts, lres, res),
+      Accept(sid, ls, lres, lr) ]->
+  [ ]
+
+/* ---------------------------------------------------------------- executability (non-vacuity) */
+
+lemma exec_root_grant_accepted: exists-trace
+  "Ex sid s r l #i. Accept(sid, s, r, l) @ #i & not (Ex x #c. Compromised(x) @ #c)"
+
+lemma exec_honest_delegation_accepted: exists-trace
+  "Ex sid s r l ph d m rts subj #i #j #k.
+     Accept(sid, s, r, l) @ #i & ParentLink(sid, ph, ph) @ #j & Delegated(d, m, ph, rts, r, subj) @ #k
+     & not (Ex x #c. Compromised(x) @ #c)"
+
+lemma exec_two_delegations_accepted: exists-trace
+  "Ex sid s r l ph1 ph2 #i #j1 #j2.
+     Accept(sid, s, r, l) @ #i & ParentLink(sid, ph1, ph1) @ #j1 & ParentLink(sid, ph2, ph2) @ #j2
+     & #j1 < #j2 & not (Ex x #c. Compromised(x) @ #c)"
+
+lemma exec_accept_after_epoch_bump: exists-trace
+  "Ex sid s r l e n #i #j. Accept(sid, s, r, l) @ #i & Bump(e, n) @ #j & #j < #i"
+
+lemma exec_accept_after_compromise: exists-trace
+  "Ex sid s r l x ph #i #c #j.
+     Accept(sid, s, r, l) @ #i & Compromised(x) @ #c & ParentLink(sid, ph, ph) @ #j & #c < #j"
+
+lemma exec_consent_and_revocation_signed: exists-trace
+  "Ex g cm rm #i #j. ConsentSigned(g, cm) @ #i & RevokeSigned(rm) @ #j"
+
+/* ---------------------------------------------------------------- helper invariants (walk) */
+
+#ifdef BROKEN_NO_ATTENUATION
+lemma walk_rights_inv [use_induction]:
+#else
+lemma walk_rights_inv [use_induction, reuse]:
+#endif
+  "All sid lr cr lres cres #i. WalkR(sid, lr, cr, lres, cres) @ #i ==>
+     (lr = cr | lr = '0N' | (lr = 'XN' & cr = 'XD') | (lr = '0D' & cr = 'XD'))"
+
+#ifdef BROKEN_NO_RESOURCE_PROP
+lemma walk_resource_inv [use_induction]:
+#else
+lemma walk_resource_inv [use_induction, reuse]:
+#endif
+  "All sid lr cr lres cres #i. WalkR(sid, lr, cr, lres, cres) @ #i ==> lres = cres"
+
+/* ---------------------------------------------------------------- security lemmas */
+
+// (1) Non-amplification: the accepted leaf never holds a right the chain's root grant lacks,
+//     whatever intermediate keys are compromised.
+lemma non_amplification:
+  "All sid lr rr lres rres #i. AcceptChain(sid, lr, rr, lres, rres) @ #i ==>
+     (lr = rr | lr = '0N' | (lr = 'XN' & rr = 'XD') | (lr = '0D' & rr = 'XD'))"
+
+// (2a) No resource substitution: the leaf's resource is the root grant's resource.
+lemma no_resource_substitution:
+  "All sid lr rr lres rres #i. AcceptChain(sid, lr, rr, lres, rres) @ #i ==> lres = rres"
+
+// (2b) No issuer substitution: every accepted delegation step whose parent was issued to an honest,
+//      uncompromised principal was signed by THAT principal, with exactly this content.
+lemma no_issuer_substitution:
+  "All sid psubj m #i. StepBy(sid, psubj, m) @ #i
+     & (Ex #p. Principal(psubj) @ #p) & not (Ex #c. Compromised(psubj) @ #c)
+     ==> (Ex ph rts res subj #j. Delegated(psubj, m, ph, rts, res, subj) @ #j & #j < #i)"
+
+// (2c) The chain is anchored in a grant the root really issued, with exactly this content.
+lemma root_grant_authentic:
+  "All sid m rr rres ep #i. AcceptRoot(sid, m, rr, rres, ep) @ #i ==>
+     (Ex subj #j. RootGrant(m, rres, rr, ep, subj) @ #j & #j < #i)"
+
+// (3) Replay across contexts fails: a consent signature is never accepted as a capability node, a
+//     revocation signature is never accepted as a root grant, and a capability node under an honest key
+//     was signed as a capability (not lifted from another message type).
+lemma no_cross_context_consent:
+  "All sid m ipk g #i #j. DelegSigOK(sid, m, ipk) @ #i & ConsentSigned(g, m) @ #j ==> F"
+
+lemma no_cross_context_revocation:
+  "All sid m rr rres ep #i #j. AcceptRoot(sid, m, rr, rres, ep) @ #i & RevokeSigned(m) @ #j ==> F"
+
+lemma capability_signature_context:
+  "All sid m ipk #i. DelegSigOK(sid, m, ipk) @ #i
+     & (Ex #p. Principal(h(ipk)) @ #p) & not (Ex #c. Compromised(h(ipk)) @ #c)
+     ==> (Ex ph rts res subj #j. Delegated(h(ipk), m, ph, rts, res, subj) @ #j & #j < #i)"
+
+// (4) Revocation is effective after the epoch bump: every accepted chain is anchored in a root grant
+//     issued in an epoch that had not been retired at the acceptance instant.
+lemma revocation_after_epoch_bump:
+  "All sid m rr rres ep #i. AcceptRoot(sid, m, rr, rres, ep) @ #i ==>
+     (Ex subj #k. RootGrant(m, rres, rr, ep, subj) @ #k & #k < #i)
+     & not (Ex n #j. Bump(ep, n) @ #j & #j < #i)"
+
+// Expiry: an expired root grant can no longer anchor any chain.
+lemma expired_root_grant_unusable:
+  "All sid m rr rres ep x #i #g #j. AcceptRoot(sid, m, rr, rres, ep) @ #i & RootGrantExp(m, x) @ #g
+     & Expired(x) @ #j & #j < #i ==> F"
+
+// (5) Parent substitution is impossible (RT31 class): the parent the verifier walked to is the node whose
+//     content hash the child's signature committed to.
+lemma parent_substitution_impossible:
+  "All sid ph pch #i. ParentLink(sid, ph, pch) @ #i ==> ph = pch"
+
+end

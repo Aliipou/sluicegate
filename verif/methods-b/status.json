@@ -1,0 +1,63 @@
+{
+  "workstream": "METHODS-B",
+  "registry_tasks": ["SG-P02", "SG-A05", "SG-P03", "SG-A06", "ADV-P01"],
+  "base_commit": "80b28edadd42caa034290198e7567620fcdd866e",
+  "branch": "verif/methods-b",
+  "tools": {
+    "tamarin-prover": "1.12.0 (sha256 201be06f469e47cff554df6ca93db8366fc2c69d70c61fcbd1370a1074b469c6)",
+    "maude": "3.5.1 (sha256 72ed1ca87e3b3d0dfc6ee1436baf154bf04c45ff97d521bec040c5e8dfc8f92c)",
+    "rust_tests": "1.96.0 (local: 1.96.0-x86_64-pc-windows-gnu)",
+    "rust_fuzz": "nightly-2026-12-01",
+    "cargo-fuzz": "0.13.2",
+    "proptest": "1.11.0",
+    "ed25519-dalek": "2.2.0",
+    "sha2": "0.10.9"
+  },
+  "tamarin": {
+    "model": "formal/tamarin/methods-b/delegation_chain.spthy",
+    "status": "UNVERIFIED_PENDING_CI",
+    "reason": "Tamarin cannot be installed on the local machine (no disk); CI job methods-b.yml/tamarin is the first run",
+    "lemmas_must_verify": [
+      "exec_root_grant_accepted", "exec_honest_delegation_accepted", "exec_two_delegations_accepted",
+      "exec_accept_after_epoch_bump", "exec_accept_after_compromise", "exec_consent_and_revocation_signed",
+      "walk_rights_inv", "walk_resource_inv", "non_amplification", "no_resource_substitution",
+      "no_issuer_substitution", "root_grant_authentic", "no_cross_context_consent",
+      "no_cross_context_revocation", "capability_signature_context", "revocation_after_epoch_bump",
+      "expired_root_grant_unusable", "parent_substitution_impossible"
+    ],
+    "broken_variants_must_falsify": {
+      "BROKEN_NO_PARENT_HASH": ["parent_substitution_impossible"],
+      "BROKEN_NO_ISSUER_BINDING": ["no_issuer_substitution"],
+      "BROKEN_NO_ATTENUATION": ["walk_rights_inv", "non_amplification"],
+      "BROKEN_NO_RESOURCE_PROP": ["walk_resource_inv", "no_resource_substitution"],
+      "BROKEN_ADVERSARY_MIN_EPOCH": ["revocation_after_epoch_bump"]
+    },
+    "gate_selftest_local": "evidence/tamarin-gate-selftest-local.txt"
+  },
+  "properties": {
+    "file": "authgate-kernel/tests/methods_b_chain_props.rs",
+    "status": "TESTED_LOCAL_PASS",
+    "evidence": "evidence/cargo-test-local.txt",
+    "tests": 8,
+    "seeds": 20
+  },
+  "mutants": {
+    "script": "verif/methods-b/mutants.sh",
+    "count": 11,
+    "evidence": "evidence/mutants-local.txt"
+  },
+  "fuzz": {
+    "targets": ["fuzz_chain_oracle", "fuzz_verify_oracle"],
+    "crate": "verif/methods-b/fuzz",
+    "status": "NOT_RUN_LOCALLY_CI_ONLY",
+    "ci_budget_seconds_per_target": 600
+  },
+  "findings": ["MB-F1 HIGH", "MB-F2 MEDIUM", "MB-F3 LOW", "MB-F4 LOW", "MB-F5 MEDIUM", "MB-F6 INFO"],
+  "escalations": ["MB-F1 needs a public API change to CallGate (min_epoch and revocations from the trusted host)"],
+  "masterpiece_bar": {
+    "1_spec": "not met", "2_refinement": "not met", "3_second_method": "partial",
+    "4_no_holes": "n/a (assumptions listed)", "5_bites": "met for oracles; model pending CI",
+    "6_non_vacuous": "met (exists-trace lemmas pending CI; accept/deny seeds)", "7_gated": "met (workflow, pending first run)",
+    "8_reproducible": "met", "9_composed": "not met", "10_reviewed": "not met"
+  }
+}

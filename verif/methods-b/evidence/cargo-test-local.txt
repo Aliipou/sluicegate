@@ -1,0 +1,13 @@
+base 80b28edadd42caa034290198e7567620fcdd866e rustc rustc 1.96.0 (ac68faa20 2026-05-25)
+$ cargo +1.96.0-x86_64-pc-windows-gnu test --offline --no-default-features --test methods_b_chain_props
+test mb_f1_action_author_chooses_min_epoch ... ok
+test prop_chain_oracles_hold ... ok
+test every_single_byte_mutation_of_a_signed_field_is_denied ... ok
+test prop_verify_oracles_hold ... ok
+test weak_key_signature_verifies_for_every_message_under_non_strict_verify ... ok
+test seeds_reproduce_the_existing_regression_verdicts ... ok
+test prop_signed_field_mutation_denied ... ok
+test prop_single_defect_oracles_hold has been running for over 60 seconds
+test prop_single_defect_oracles_hold ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 62.70s
+EXIT 0

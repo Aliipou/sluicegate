@@ -1,0 +1,3 @@
+$ bash formal/tamarin/methods-b/check.sh selftest
+SELFTEST OK: gate rejects incomplete/falsified/missing/extra/duplicate and verified-broken summaries
+EXIT 0

@@ -1,0 +1,39 @@
+[package]
+name = "authgate-kernel-methods-b-fuzz"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone: not part of any workspace.
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ed25519-dalek = "2"
+sha2 = "0.10"
+
+[dependencies.authgate-kernel]
+path = "../../../authgate-kernel"
+default-features = false
+
+[[bin]]
+name = "fuzz_chain_oracle"
+path = "fuzz_targets/fuzz_chain_oracle.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_verify_oracle"
+path = "fuzz_targets/fuzz_verify_oracle.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
+overflow-checks = true

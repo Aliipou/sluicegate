@@ -1,0 +1,197 @@
+name: METHODS-B (Tamarin delegation protocol + invariant fuzzing)
+
+# SG-P02/SG-A05 (Tamarin), SG-P03 (crypto binding), SG-A06/ADV-P01 (invariant-driven fuzzing).
+# Gates: every Tamarin lemma of the correct model VERIFIED and every broken variant FALSIFIED; the
+# proptest oracles + seed corpus + kernel mutants; a time-boxed coverage-guided fuzz run per target that
+# fails on any crash or oracle violation. No step may be skipped: there is no continue-on-error anywhere.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: "libFuzzer -max_total_time per target"
+        default: "600"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # GitHub runs this as: bash --noprofile --norc -eo pipefail {0}
+
+env:
+  TAMARIN_VERSION: "1.12.0"
+  TAMARIN_SHA256: "201be06f469e47cff554df6ca93db8366fc2c69d70c61fcbd1370a1074b469c6"
+  MAUDE_VERSION: "3.5.1"
+  MAUDE_SHA256: "72ed1ca87e3b3d0dfc6ee1436baf154bf04c45ff97d521bec040c5e8dfc8f92c"
+  RUST_STABLE: "1.96.0"
+  RUST_NIGHTLY: "nightly-2026-12-01"
+  CARGO_FUZZ_VERSION: "0.13.2"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tamarin:
+    name: Tamarin - delegation chain (lemmas proven, broken variants falsified)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install pinned Tamarin and Maude (sha256-checked)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/tools/bin"
+          cd "$HOME/tools"
+          curl -fsSL -o tamarin.tgz \
+            "https://github.com/tamarin-prover/tamarin-prover/releases/download/${TAMARIN_VERSION}/tamarin-prover-${TAMARIN_VERSION}-linux64-ubuntu.tar.gz"
+          curl -fsSL -o maude.zip \
+            "https://github.com/maude-lang/Maude/releases/download/Maude${MAUDE_VERSION}/Maude-${MAUDE_VERSION}-linux-x86_64.zip"
+          printf '%s  tamarin.tgz\n%s  maude.zip\n' "$TAMARIN_SHA256" "$MAUDE_SHA256" | sha256sum -c -
+          tar xzf tamarin.tgz -C bin
+          unzip -q maude.zip -d maude
+          chmod +x bin/tamarin-prover maude/maude
+          ln -s "$HOME/tools/maude/maude" bin/maude
+          echo "$HOME/tools/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          set -euo pipefail
+          tamarin-prover --version | head -3
+          maude --version
+
+      - name: Gate self-test (must reject unproven, incomplete, missing, extra and verified-broken)
+        run: |
+          set -euo pipefail
+          bash formal/tamarin/methods-b/check.sh selftest
+
+      - name: Prove the correct model and falsify every broken variant
+        run: |
+          set -euo pipefail
+          OUT="$PWD/tamarin-out" bash formal/tamarin/methods-b/check.sh run
+
+      - name: Upload Tamarin logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: methods-b-tamarin
+          path: tamarin-out/
+          if-no-files-found: error
+
+  properties:
+    name: Proptest oracles, seed corpus and kernel mutants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install Rust ${{ env.RUST_STABLE }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_STABLE" --profile minimal
+          rustup default "$RUST_STABLE"
+          rustc --version
+
+      - name: Fetch dependencies (locked)
+        working-directory: authgate-kernel
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+
+      - name: Oracle properties + seeds (cargo test)
+        working-directory: authgate-kernel
+        env:
+          METHODS_B_CASES: "1000"
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --release --no-default-features --test methods_b_chain_props 2>&1 | tee ../proptest.log
+          grep -qE "test result: ok\. 8 passed; 0 failed" ../proptest.log
+
+      - name: The oracles bite (every dag.rs mutant must be killed by the random properties)
+        env:
+          CARGO: cargo
+          PYTHON: python3
+          METHODS_B_CASES: "256"
+        run: |
+          set -euo pipefail
+          bash verif/methods-b/mutants.sh 2>&1 | tee mutants.log
+          grep -q "MUTANTS: all killed" mutants.log
+          test "$(grep -c '^KILLED' mutants.log)" -eq 11
+          git diff --exit-code -- authgate-kernel/src/tcb/dag.rs
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: methods-b-properties
+          path: |
+            proptest.log
+            mutants.log
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }} (time-boxed, invariant oracle)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [fuzz_chain_oracle, fuzz_verify_oracle]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Install ${{ env.RUST_NIGHTLY }} and cargo-fuzz ${{ env.CARGO_FUZZ_VERSION }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUST_NIGHTLY" --profile minimal
+          cargo +"$RUST_NIGHTLY" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          cargo +"$RUST_NIGHTLY" fuzz --version
+
+      - name: Build target (locked)
+        run: |
+          set -euo pipefail
+          cargo +"$RUST_NIGHTLY" fuzz build --fuzz-dir verif/methods-b/fuzz -O --debug-assertions \
+            "${{ matrix.target }}"
+          # the committed lockfile must not have moved
+          git diff --exit-code -- verif/methods-b/fuzz/Cargo.lock
+
+      - name: Seeds alone must not trip the oracle
+        run: |
+          set -euo pipefail
+          cargo +"$RUST_NIGHTLY" fuzz run --fuzz-dir verif/methods-b/fuzz -O --debug-assertions \
+            "${{ matrix.target }}" verif/methods-b/fuzz/seeds -- -runs=0 2>&1 | tee seeds-run.log
+          grep -qE "INITED|Done [0-9]+ runs" seeds-run.log
+
+      - name: Fuzz (fails on any crash, panic or oracle violation)
+        env:
+          FUZZ_SECONDS: ${{ github.event.inputs.fuzz_seconds || '600' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "corpus/${{ matrix.target }}"
+          cargo +"$RUST_NIGHTLY" fuzz run --fuzz-dir verif/methods-b/fuzz -O --debug-assertions \
+            "${{ matrix.target }}" "corpus/${{ matrix.target }}" verif/methods-b/fuzz/seeds -- \
+            -max_total_time="$FUZZ_SECONDS" -timeout=20 -rss_limit_mb=2048 -max_len=512 \
+            -print_final_stats=1 2>&1 | tee fuzz.log
+          grep -qE "Done [0-9]+ runs in [0-9]+ second" fuzz.log
+          if grep -q "METHODS-B ORACLE VIOLATION" fuzz.log; then echo "oracle violation"; exit 1; fi
+
+      - name: Minimise corpus
+        run: |
+          set -euo pipefail
+          cargo +"$RUST_NIGHTLY" fuzz cmin --fuzz-dir verif/methods-b/fuzz -O --debug-assertions \
+            "${{ matrix.target }}" "corpus/${{ matrix.target }}" 2>&1 | tee cmin.log
+          ls "corpus/${{ matrix.target }}" | wc -l
+
+      - name: Upload minimised corpus, crash artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: methods-b-${{ matrix.target }}
+          path: |
+            corpus/${{ matrix.target }}
+            verif/methods-b/fuzz/artifacts/
+            fuzz.log
+            seeds-run.log
+            cmin.log
