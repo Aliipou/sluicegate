@@ -1,0 +1,35 @@
+-- Non-gating probe: prints the generated shapes and library names Refinement.lean relies on.
+import AuthgateKernel.Funs
+import Aeneas
+open Aeneas Aeneas.Std Result authgate_kernel
+#print tcb.engine.verify_with
+#print tcb.engine.verify_with_loop
+#print tcb.engine.verify_with_loop.body
+#print tcb.engine.verify_revocation_sig
+#print tcb.engine.all_caps_v2_loop.body
+#print tcb.engine.all_consents_v2_loop.body
+#print tcb.types.PROTOCOL_VERSION
+#print tcb.dag.ChainError.as_str
+#print tcb.engine.has_valid_consent_loop.body
+#print tcb.engine.any_cap_revoked_loop.body
+#print tcb.engine.consent_revoked
+#print tcb.engine.consent_revoked_loop.body
+#print tcb.engine.targets_a_cap_loop.body
+#print tcb.consent.verify_consent
+#print alloc.vec.Vec
+#check @alloc.vec.Vec.index_usize
+#check @alloc.vec.Vec.index_usize_spec
+#check @alloc.vec.Vec.len
+#check @alloc.vec.Vec.deref
+#check @alloc.vec.Vec.is_empty
+#check @core.result.Result.is_ok
+#check @tcb.types.CanonicalAction.verify_binding
+#check @tcb.types.CanonicalAction.verify_binding_pure
+#check @tcb.dag.validate_chain_pure
+#check @tcb.dag.content_hash_pure
+#check @tcb.engine.revocation_signature_ok_pure
+#check @tcb.consent.grantor_key_id_pure
+#check @tcb.consent.ConsentRecord.compute_consent_id_pure
+#check @tcb.consent.consent_signature_ok_pure
+#print Str
+#print toStr
