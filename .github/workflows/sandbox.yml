@@ -18,6 +18,9 @@ on:
     paths:
       - "authgate-kernel/src/sandbox.rs"
       - "authgate-kernel/src/tcb/**"
+      - "authgate-kernel/src/sandbox_limits_tests.rs"
+      - "authgate-kernel/tests/**"
+      - ".github/workflows/sandbox.yml"
       - "authgate-kernel/Cargo.toml"
       - "authgate-kernel/Cargo.lock"
       - ".github/workflows/sandbox.yml"
@@ -26,6 +29,9 @@ on:
     paths:
       - "authgate-kernel/src/sandbox.rs"
       - "authgate-kernel/src/tcb/**"
+      - "authgate-kernel/src/sandbox_limits_tests.rs"
+      - "authgate-kernel/tests/**"
+      - ".github/workflows/sandbox.yml"
       - "authgate-kernel/Cargo.toml"
       - "authgate-kernel/Cargo.lock"
 
@@ -39,6 +45,7 @@ jobs:
     defaults:
       run:
         working-directory: authgate-kernel
+        shell: bash -eo pipefail {0}
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -94,6 +101,7 @@ jobs:
     defaults:
       run:
         working-directory: authgate-kernel
+        shell: bash -eo pipefail {0}
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
