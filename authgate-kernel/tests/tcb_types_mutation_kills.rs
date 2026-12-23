@@ -57,9 +57,10 @@ fn capability_signing_message_layout() {
     });
     let msg = d.signing_message();
     assert_eq!(msg.len(), 32 + 32 + 24 + 1 + 32 + 32);
-    assert_eq!(msg[88], 0x01);
-    assert_eq!(&msg[89..121], &[0xB0; 32]);
-    assert_eq!(&msg[121..], &[0xA5; 32]);
+    assert_eq!(msg.get(..88), c.signing_message().get(..88));
+    assert_eq!(msg.get(88), Some(&0x01));
+    assert_eq!(msg.get(89..121), Some(&[0xB0u8; 32][..]));
+    assert_eq!(msg.get(121..), Some(&[0xA5u8; 32][..]));
 }
 
 #[test]
