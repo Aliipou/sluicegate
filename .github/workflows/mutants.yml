@@ -1,0 +1,108 @@
+name: Mutation testing (cargo-mutants, TCB)
+
+# DOS-A07: every mutant of the mutated TCB files must be killed by a test.
+# Mutated (the --file list below): src/tcb/dag.rs, engine.rs, call_gate.rs, types.rs
+# (signing messages, canonical bytes, binding hash, rights bits) and consent.rs.
+# Not mutated, and why:
+#   * src/tcb/mod.rs: module declarations and docs only; cargo-mutants generates no mutant.
+#   * src/tcb/sequence.rs: not compiled. tcb/mod.rs does not declare it; the live
+#     SequenceContext is crate::sequence (src/sequence.rs), which mod.rs documents as
+#     outside the TCB (it records, it enforces nothing).
+#   * src/tcb/*tests*.rs, consent_redteam.rs: test code.
+# A MISSED or TIMEOUT mutant fails the gate unless mutants-allowlist.txt lists it, keyed
+# by file:line:col and mutation, with a written justification. Mutants run in a scratch
+# copy of the tree (no --in-place). The gate runs in the verdict job, which always runs
+# and fails if any shard is missing, has no successful baseline, or tested nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Every run step is bash -eo pipefail: a failure inside `cmd | tee` / `cmd | grep` fails it.
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+env:
+  CARGO_MUTANTS_VERSION: "27.1.0"
+  SHARDS: "2"
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    defaults:
+      run:
+        working-directory: authgate-kernel
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - name: Install cargo-mutants (pinned release binary)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/cm.tgz" \
+            "https://github.com/sourcefrog/cargo-mutants/releases/download/v${CARGO_MUTANTS_VERSION}/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz"
+          mkdir -p "$RUNNER_TEMP/cm" && tar xzf "$RUNNER_TEMP/cm.tgz" -C "$RUNNER_TEMP/cm"
+          install "$(find "$RUNNER_TEMP/cm" -name cargo-mutants -type f | head -1)" "$HOME/.cargo/bin/"
+          v=$(cargo mutants --version)
+          echo "$v"
+          grep -q "${CARGO_MUTANTS_VERSION}" <<<"$v"
+      - name: cargo mutants (shard ${{ matrix.shard }}/${{ env.SHARDS }})
+        env:
+          # cargo-mutants copies only authgate-kernel/; point the differential test at the
+          # committed sample file in the checkout.
+          SMT_DIFF_SAMPLES: ${{ github.workspace }}/formal/smt/differential_samples.json
+        run: |
+          # Exit code 2/3 (missed/timeout) is judged by the gate in the verdict job; the run
+          # itself must still produce outcomes.json, which the gate requires per shard.
+          set +e
+          cargo mutants --no-default-features \
+            --file src/tcb/dag.rs --file src/tcb/engine.rs --file src/tcb/call_gate.rs \
+            --file src/tcb/types.rs --file src/tcb/consent.rs \
+            --timeout 300 --shard "${{ matrix.shard }}/${SHARDS}" \
+            --output "$RUNNER_TEMP/shard-${{ matrix.shard }}" -vV
+          rc=$?
+          set -e
+          echo "cargo mutants exit code: $rc"
+          case "$rc" in 0|2|3) ;; *) echo "cargo mutants failed to run (exit $rc)"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}
+          if-no-files-found: error
+
+  verdict:
+    name: Mutants verdict
+    needs: [mutants]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-shard-*
+          path: results
+      - name: Arrange shard outputs
+        run: |
+          for k in $(seq 0 $((SHARDS - 1))); do
+            mkdir -p "gate/shard-$k"
+            if [ -d "results/mutants-shard-$k/mutants.out" ]; then
+              cp -r "results/mutants-shard-$k/mutants.out" "gate/shard-$k/"
+            fi
+          done
+      - name: Gate (missed/timeout must be zero or allowlisted)
+        run: python3 scripts/mutants/gate.py gate mutants-allowlist.txt "$SHARDS"
+      - name: Shard jobs succeeded
+        run: test "${{ needs.mutants.result }}" = success
