@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::tcb::consent::ConsentRecord;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 pub type Bytes16 = [u8; 16];
 pub type Bytes32 = [u8; 32];
@@ -15,7 +17,9 @@ pub type Bytes64 = [u8; 64];
 pub type Rights = u64;
 pub const RIGHT_READ: Rights           = 1 << 0;
 pub const RIGHT_WRITE: Rights          = 1 << 1;
-pub const RIGHT_DELEGATE: Rights       = 1 << 2;
+// Visible to the Verus proof of tcb::dag (a no-op outside the Verus driver).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const RIGHT_DELEGATE: Rights       = 0b100; // = 1 << 2; a literal so the Aeneas translation is a plain constant
 pub const RIGHT_EXECUTE: Rights        = 1 << 3;
 pub const RIGHT_SPAWN: Rights          = 1 << 4;
 pub const RIGHT_NETWORK: Rights        = 1 << 5;
