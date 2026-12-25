@@ -18,6 +18,7 @@ MUTANTS = [
     ("no-content-hash", "if p.proof_hash == *parent_hash && content_hash_matches(p) {", "if p.proof_hash == *parent_hash {"),
     ("no_leaf_check", "if !content_hash_matches(leaf) {", "if false && !content_hash_matches(leaf) {"),
     ("expiry-boundary", "if current.expiry < now {", "if current.expiry <= now {"),
+    ("proof-at-first", "    &all_proofs[i]\n", "    &all_proofs[0]\n"),  # D3: the one indexing site
 ]
 src = open(SRC, encoding="utf-8").read()
 names = sys.argv[1:] or [m[0] for m in MUTANTS]
@@ -29,6 +30,7 @@ for name, frm, to in MUTANTS:
     d = os.path.join(OUT, name); os.makedirs(d, exist_ok=True)
     open(os.path.join(d, "dag.rs"), "w", encoding="utf-8", newline="\n").write(src.replace(frm, to))
     shutil.copy(os.path.join(os.path.dirname(SRC), "dag_spec.rs"), d)  # ghost module, mounted by dag.rs via #[path]
+    shutil.copy(os.path.join(os.path.dirname(SRC), "chain_error.rs"), d)  # D3: ChainError text, mounted by dag.rs
     lib = open(os.path.join(HERE, "lib.rs"), encoding="utf-8").read()
     lib = lib.replace('#[path = "../../../authgate-kernel/src/tcb/dag.rs"]', '#[path = "%s"]' % os.path.join(d, "dag.rs").replace("\\", "/"))
     lib = lib.replace('#[path = "../../../authgate-kernel/src/tcb/types.rs"]', '#[path = "%s"]' % os.path.join(REPO, "authgate-kernel/src/tcb/types.rs").replace("\\", "/"))

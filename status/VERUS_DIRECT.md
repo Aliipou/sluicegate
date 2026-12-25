@@ -406,3 +406,17 @@ of them (all but no-attenuation and expiry-boundary).
 `lemma_non_vacuous` (verified): a root-issued leaf (epoch 1, expiry 1000) whose root signature and content hash
 pass is `chain_valid` at now = 1000, is NOT at now = 1001, and the same leaf with a relabelled `proof_hash` (content
 hash no longer matches) is NOT valid. Both sides of the iff are reachable, modulo the crypto oracle.
+
+## Update 2026-12-26: D3 API (owner decision 3, 2026-12-25)
+`validate_chain(leaf, all_proofs: &Vec<CapabilityProof>, root_key, min_epoch, now) -> Result<(), ChainError>`
+(was `&[CapabilityProof]` and `&'static str`). The bundle is indexed in exactly one place, `proof_at` (contract:
+`requires i < all_proofs@.len()`, `ensures *r == all_proofs@[i]`). `ChainError::as_str` (tcb/chain_error.rs, Verus
+`external`) gives the old strings, so `engine::verify`'s `Deny { reason }` is unchanged. The spec (`chain_valid`) is
+unchanged: the contract is still `r is Ok <==> chain_valid(..)`.
+
+| What | Result | Where |
+|---|---|---|
+| Verus, harness `verif-inputs/verus-direct/lib.rs` | **22 verified, 0 errors** | locally, Verus 0.2026.12.20.7c69201, rustc 1.100.1 (msvc), Windows |
+| `mutants.py` (11 old + `proof-at-first`) | **12/12 killed** (`21 verified, 1 errors`, postcondition not satisfied) | locally |
+| `cargo test --lib --no-default-features` | **318 passed, 0 failed** (adds `chain_error_text`) | locally, 1.96.0-gnu |
+| Real-crate run (`verus-dag.yml`, 10 CI mutants incl. `proof-at-first`) | NOT RUN: push to GitHub is blocked (403) | CI |

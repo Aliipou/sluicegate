@@ -92,6 +92,9 @@ jobs:
           - name: no_leaf_check
             from: "if !content_hash_matches(leaf) {"
             to: "if false && !content_hash_matches(leaf) {"
+          - name: proof-at-first
+            from: "    &all_proofs[i]\n"
+            to: "    &all_proofs[0]\n"
     steps:
       - uses: actions/checkout@v4
       - name: Install the official Verus release and its pinned Rust toolchain

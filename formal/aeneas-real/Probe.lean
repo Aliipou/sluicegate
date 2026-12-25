@@ -16,7 +16,11 @@ open Aeneas Aeneas.Std Result authgate_kernel
 #print tcb.dag.root_signature_ok
 #check @Aeneas.Std.loop.spec_decr_nat
 #check @Aeneas.Std.Usize.add_spec
-#check @Aeneas.Std.Slice.index_usize_spec
+#print tcb.dag.proof_at
+#print tcb.dag.ChainError
+#check @Aeneas.Std.alloc.vec.Vec.index_usize_spec
+#check @Aeneas.Std.alloc.vec.Vec.index_slice_index
+#check @Aeneas.Std.alloc.vec.Vec.len_val
 #check @Aeneas.Std.Result.match.isOk
 #check @Aeneas.Std.loop
 #check @Aeneas.Std.loop.eq_1
@@ -24,7 +28,7 @@ open Aeneas Aeneas.Std Result authgate_kernel
 #check fun (x : Std.U64) => x.bv
 #check fun (x : Std.U64) => x.val
 #check fun (a : Array Std.U8 32#usize) => a.val
-#check fun (s : Slice tcb.types.CapabilityProof) => s.val
+#check fun (s : alloc.vec.Vec tcb.types.CapabilityProof) => s.val
 #check @Aeneas.Std.bind_ok
 #check @FreedomKernel.ChainBundle.chainOk
 #check @FreedomKernel.ChainBundle.chainOk_eq_walk

@@ -221,7 +221,8 @@ fn aeneas_subset_rewrite_is_behaviour_equivalent_to_the_original() {
     let (mut ok, mut err) = (0u32, std::collections::BTreeMap::<&str, u32>::new());
     for _ in 0..2000 {
         let (leaf, bundle, vk, min_epoch, now) = scenario(&mut rng);
-        let new = validate_chain(&leaf, &bundle, &vk, min_epoch, now);
+        // D3: compare the typed error through its text, so the equivalence still checks every reason string exactly.
+        let new = validate_chain(&leaf, &bundle, &vk, min_epoch, now).map_err(ChainError::as_str);
         let old = validate_chain_reference(&leaf, &bundle, &vk, min_epoch, now);
         assert_eq!(new, old, "divergence on leaf {:?}", leaf.proof_hash);
         match new { Ok(()) => ok += 1, Err(e) => *err.entry(e).or_default() += 1 }

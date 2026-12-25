@@ -21,10 +21,13 @@ ALLOWED = re.compile(r"^\s*(?:(?:#\[rr::[^\n]*\]\s*)+|let _ = (?:#\[rr::[^\n]*?\
 DAG = [
     ("pub(crate) fn content_hash(p: &CapabilityProof) -> [u8; 32] {", ["#[rr::only_spec]"], []),
     ("fn root_signature_ok(root_key: &VerifyingKey, p: &CapabilityProof) -> bool {", ["#[rr::only_spec]"], []),
-    ("fn delegated_signature_check(p: &CapabilityProof) -> Result<(), &'static str> {", ["#[rr::only_spec]"], []),
+    ("fn delegated_signature_check(p: &CapabilityProof) -> Result<(), ChainError> {", ["#[rr::only_spec]"], []),
     ("fn issuer_key_id(p: &CapabilityProof) -> [u8; 32] {", ["#[rr::only_spec]"], []),
     ("fn content_hash_matches(p: &CapabilityProof) -> bool {", ["#[rr::verify]"], []),
-    ("fn find_parent(all_proofs: &[CapabilityProof], parent_hash: &[u8; 32]) -> Option<usize> {", ["#[rr::verify]"], []),
+    # D3: the one bundle-indexing site. ASSUMED (std library): the pinned RefinedRust stdlib has Vec::len but no Vec
+    # Index spec, so `&all_proofs[i]` is stated as a contract here; Verus and Aeneas verify its body.
+    ("fn proof_at(all_proofs: &Vec<CapabilityProof>, i: usize) -> &CapabilityProof {", ["#[rr::only_spec]"], []),
+    ("fn find_parent(all_proofs: &Vec<CapabilityProof>, parent_hash: &[u8; 32]) -> Option<usize> {", ["#[rr::verify]"], []),
     ("    while i < all_proofs.len() {", [], ['        let _ = #[rr::inv_vars("i")] #[rr::ignore] ||{};']),
     ("fn check_node(", ["#[rr::verify]"], []),
     ("pub fn validate_chain(", ["#[rr::verify]"], []),
@@ -85,6 +88,10 @@ def main():
         assert dag.count(f) == 1, (mutant, dag.count(f))
         dag = dag.replace(f, t)
     dag_out, nd = insert(dag, DAG)
+    # D3: dag.rs mounts chain_error.rs (enum -> text, diagnostics only); every fn in it is skipped.
+    cerr = open(os.path.join(tcb, "chain_error.rs"), encoding="utf-8", newline="").read().replace("\r\n", "\n")
+    cerr_out, nc = insert(cerr, [], extra=lambda k: ["    #[rr::skip]"] if re.match(r"^    (pub const )?fn ", k) else [])
+    open(os.path.join(dst, "chain_error.rs"), "w", encoding="utf-8", newline="\n").write(cerr_out)
     types_out, nt = insert(types, [], extra=lambda k: ["    #[rr::skip]"] if TYPES_FN.match(k) else [])
     open(os.path.join(dst, "dag.rs"), "w", encoding="utf-8", newline="\n").write(dag_out)
     open(os.path.join(dst, "types.rs"), "w", encoding="utf-8", newline="\n").write(types_out)

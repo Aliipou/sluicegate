@@ -5,7 +5,14 @@ name: refinedrust
 
 on:
   push:
-    branches: [refine/refinedrust-dag]
+    branches: [refine/refinedrust-dag, proof/validate-chain-api-v2]
+  pull_request:
+    paths:
+      - authgate-kernel/src/tcb/dag.rs
+      - authgate-kernel/src/tcb/chain_error.rs
+      - authgate-kernel/src/tcb/types.rs
+      - formal/refinedrust/**
+      - .github/workflows/refinedrust.yml
   workflow_dispatch:
 
 permissions:
@@ -124,7 +131,7 @@ jobs:
           dune build 2>&1 | tail -60
           echo "dune build: OK" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Proof gate (no Admitted / admit / Axiom; assumptions = the 4 declared Oracle functions)
+      - name: Proof gate (no Admitted / admit / Axiom; assumptions = the 4 Oracle functions + proof_at)
         run: bash formal/refinedrust/check-proofs.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4

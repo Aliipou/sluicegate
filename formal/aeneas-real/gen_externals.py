@@ -20,7 +20,7 @@ TOTAL = ["tcb.dag.root_signature_ok", "tcb.dag.delegated_signature_check",
          "tcb.dag.content_hash_matches", "tcb.dag.issuer_key_id"]
 INSTANCES = """
 -- Inhabitants for the `opaque` pure crypto functions below (any value works: nothing is assumed about it).
-instance : Inhabited (core.result.Result Unit Str) := ⟨core.result.Result.Ok ()⟩
+instance : Inhabited (core.result.Result Unit tcb.dag.ChainError) := ⟨core.result.Result.Ok ()⟩
 instance : Inhabited (Array Std.U8 32#usize) := ⟨Array.repeat 32#usize 0#u8⟩
 """
 

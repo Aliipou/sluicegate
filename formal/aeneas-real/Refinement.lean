@@ -17,6 +17,9 @@ open authgate_kernel
 
 abbrev H32 := Aeneas.Std.Array Std.U8 32#usize
 abbrev CP := tcb.types.CapabilityProof
+/-- D3 (owner decision 2026-12-25): the bundle is a `&Vec<CapabilityProof>`, errors are `tcb.dag.ChainError`. -/
+abbrev Bundle := alloc.vec.Vec CP
+abbrev CErr := tcb.dag.ChainError
 abbrev VK := ed25519_dalek.verifying.VerifyingKey
 
 /-! ## Abstraction: concrete proof ↦ model proof; crypto boundary ↦ model oracle -/
@@ -38,7 +41,7 @@ def oracle (rk : VK) : Oracle H32 CP where
   pkHash p := tcb.dag.issuer_key_id_pure p.raw
 
 /-- Permit (`Ok(())`) or Deny (`Err(reason)`). -/
-def verdict : core.result.Result Unit Str → Bool
+def verdict : core.result.Result Unit CErr → Bool
   | .Ok _ => true
   | .Err _ => false
 
@@ -120,6 +123,18 @@ theorem u64_bne (x y : Std.U64) : (x != y) = true ↔ x ≠ y := by
     | simp [bne_iff_ne]
     | (cases x; cases y; simp [bne, BEq.beq, UScalar.eq_equiv_bv_eq])
 
+/-! ## proof_at: the one indexing site (D3) -/
+
+/-- `proof_at all i` (dag.rs: `&all_proofs[i]` on a `&Vec`) returns element `i` whenever `i < len`. -/
+theorem proof_at_spec (all : Bundle) (i : Std.Usize) (h : i.val < all.length) :
+    WP.spec (tcb.dag.proof_at all i) (fun x => x = all.val[i.val]) := by
+  unfold tcb.dag.proof_at
+  first
+    | (simp only [alloc.vec.Vec.index_slice_index]; exact alloc.vec.Vec.index_usize_spec all i h)
+    | (rw [alloc.vec.Vec.index_slice_index]; exact alloc.vec.Vec.index_usize_spec all i h)
+    | exact alloc.vec.Vec.index_usize_spec all i h
+    | (simp [alloc.vec.Vec.index_usize, h])
+
 /-! ## find_parent -/
 
 theorem findParent_eq (rk : VK) (bundle : List CP) (h : H32) :
@@ -131,7 +146,7 @@ theorem findParent_eq (rk : VK) (bundle : List CP) (h : H32) :
     | (congr 1; funext p; simp [parentPred, absP])
     | (congr 2; funext p; simp [parentPred, absP])
 
-theorem find_parent_spec (rk : VK) (all : Slice CP) (h : H32) :
+theorem find_parent_spec (rk : VK) (all : Bundle) (h : H32) :
     WP.spec (tcb.dag.find_parent all h) (fun r =>
       (∀ j, r = some j → j.val < all.length) ∧
       (r.bind (fun j => all.val[j.val]?)) = all.val.find? (parentPred rk h)) := by
@@ -143,11 +158,11 @@ theorem find_parent_spec (rk : VK) (all : Slice CP) (h : H32) :
     unfold tcb.dag.find_parent_loop.body
     try dsimp only
     by_cases hlt : i.val < all.length
-    · have hc : i < Slice.len all := by
-        show i.val < (Slice.len all).val
-        rw [Slice.len_val]; exact hlt
+    · have hc : i < alloc.vec.Vec.len all := by
+        show i.val < (alloc.vec.Vec.len all).val
+        rw [alloc.vec.Vec.len_val]; exact hlt
       simp only [hc, ↓reduceIte]
-      obtain ⟨x, hx, hxv⟩ := eq_ok_of_spec (Slice.index_usize_spec all i hlt)
+      obtain ⟨x, hx, hxv⟩ := eq_ok_of_spec (proof_at_spec all i hlt)
       rw [hx]
       simp only [bind_ok, bind_tc_ok, arr_eq]
       have hdrop := drop_cons_get all.val i.val hlt
@@ -174,9 +189,9 @@ theorem find_parent_spec (rk : VK) (all : Slice CP) (h : H32) :
           simp only [tcb.dag.content_hash_matches, bind_ok, bind_tc_ok]
           simp [hpe, hcm, hi2, hle2, hlt2, hnext]
         · simp [hpe, hi2, hle2, hlt2, hnext]
-    · have hc : ¬ (i < Slice.len all) := by
-        show ¬ (i.val < (Slice.len all).val)
-        rw [Slice.len_val]; exact hlt
+    · have hc : ¬ (i < alloc.vec.Vec.len all) := by
+        show ¬ (i.val < (alloc.vec.Vec.len all).val)
+        rw [alloc.vec.Vec.len_val]; exact hlt
       have hi : all.length ≤ i.val := by omega
       have hnone : all.val.find? (parentPred rk h) = none := by
         rw [← hinv, List.drop_eq_nil_of_le hi]; rfl
@@ -186,8 +201,8 @@ theorem find_parent_spec (rk : VK) (all : Slice CP) (h : H32) :
 /-! ## check_node: one step of the model's `check` -/
 
 /-- What `check_node` returning `r` means for the model `check` at any depth `d ≤ MAX_CHAIN_DEPTH`. -/
-def StepOk (rk : VK) (all : Slice CP) (m now : Std.U64) (c : CP)
-    (r : core.result.Result tcb.dag.Step Str) : Prop :=
+def StepOk (rk : VK) (all : Bundle) (m now : Std.U64) (c : CP)
+    (r : core.result.Result tcb.dag.Step CErr) : Prop :=
   match r with
   | .Ok .Accept => ∀ d, d ≤ MAX_CHAIN_DEPTH → check (oracle rk) (all.val.map absP) m.val now.val d (absP c) = true
   | .Ok (.Parent i) => ∃ q, all.val[i.val]? = some q ∧
@@ -214,7 +229,7 @@ theorem deleg_iff (x : Std.U64) : (x &&& tcb.types.RIGHT_DELEGATE = 0#u64) ↔ (
     | (simp only [UScalar.bv_and]; exact Iff.rfl)
     | (simp [UScalar.bv_and, DELEGATE]; rfl)
 
-theorem check_node_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (c : CP) :
+theorem check_node_spec (rk : VK) (all : Bundle) (m now : Std.U64) (c : CP) :
     WP.spec (tcb.dag.check_node c all rk m now) (StepOk rk all m now c) := by
   unfold tcb.dag.check_node
   try dsimp only
@@ -271,7 +286,7 @@ theorem check_node_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (c : CP) :
         simp [absP, he, hx, hiss, absIssuer, hds, hfp]
       | some pi =>
         have hpi := hob pi rfl
-        obtain ⟨q, hq, hqv⟩ := eq_ok_of_spec (Slice.index_usize_spec all pi hpi)
+        obtain ⟨q, hq, hqv⟩ := eq_ok_of_spec (proof_at_spec all pi hpi)
         -- the `match some pi` must be reduced before `index_usize pi` appears; simp does both
         simp only [hq, bind_ok, bind_tc_ok, arr_ne, tcb.dag.issuer_key_id, lift]
         have hget : all.val[pi.val]? = some q := by
@@ -331,7 +346,7 @@ theorem check_node_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (c : CP) :
 
 /-! ## The chain walk loop -/
 
-theorem validate_chain_loop_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (next depth : Std.Usize)
+theorem validate_chain_loop_spec (rk : VK) (all : Bundle) (m now : Std.U64) (next depth : Std.Usize)
     (target : Bool) (hd1 : 1 ≤ depth.val) (hdm : depth.val ≤ MAX_CHAIN_DEPTH + 1)
     (hinv : ∃ q, all.val[next.val]? = some q ∧
       check (oracle rk) (all.val.map absP) m.val now.val depth.val (absP q) = target) :
@@ -368,7 +383,7 @@ theorem validate_chain_loop_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (n
       have hlt : nx.val < all.length := by
         have := List.getElem?_eq_some_iff.mp hq
         exact this.1
-      obtain ⟨c, hc, hcv⟩ := eq_ok_of_spec (Slice.index_usize_spec all nx hlt)
+      obtain ⟨c, hc, hcv⟩ := eq_ok_of_spec (proof_at_spec all nx hlt)
       have hcq : c = q := by
         rw [hcv]; have := List.getElem?_eq_some_iff.mp hq; exact this.2
       subst hcq
@@ -398,7 +413,7 @@ theorem validate_chain_loop_spec (rk : VK) (all : Slice CP) (m now : Std.U64) (n
 /-! ## Main theorems -/
 
 /-- Total correctness: `validate_chain` returns (no panic, no divergence) and its verdict is the model's. -/
-theorem validate_chain_spec (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64) :
+theorem validate_chain_spec (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64) :
     WP.spec (tcb.dag.validate_chain leaf all rk m now)
       (fun v => verdict v = chainOk (oracle rk) (all.val.map absP) m.val now.val (absP leaf)) := by
   unfold tcb.dag.validate_chain
@@ -434,8 +449,8 @@ theorem validate_chain_spec (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.
     exact (hrs 0 (by simp [MAX_CHAIN_DEPTH])).symm
 
 /-- (1) Refinement: whatever the extracted function returns IS the model's verdict. -/
-theorem validate_chain_refines (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64)
-    (v : core.result.Result Unit Str) (h : tcb.dag.validate_chain leaf all rk m now = ok v) :
+theorem validate_chain_refines (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64)
+    (v : core.result.Result Unit CErr) (h : tcb.dag.validate_chain leaf all rk m now = ok v) :
     verdict v = chainOk (oracle rk) (all.val.map absP) m.val now.val (absP leaf) := by
   have hs := validate_chain_spec leaf all rk m now
   rw [h] at hs
@@ -443,7 +458,7 @@ theorem validate_chain_refines (leaf : CP) (all : Slice CP) (rk : VK) (m now : S
 
 /-- (2) Converse: for every input the extracted function returns `ok v` (never panics, never diverges), and `v`
     carries the model's verdict. In particular `chainOk .. = b → ∃ v, validate_chain .. = ok v ∧ verdict v = b`. -/
-theorem validate_chain_complete (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64) :
+theorem validate_chain_complete (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64) :
     ∃ v, tcb.dag.validate_chain leaf all rk m now = ok v ∧
       verdict v = chainOk (oracle rk) (all.val.map absP) m.val now.val (absP leaf) :=
   eq_ok_of_spec (validate_chain_spec leaf all rk m now)
@@ -451,7 +466,7 @@ theorem validate_chain_complete (leaf : CP) (all : Slice CP) (rk : VK) (m now : 
 /-! ## Non-vacuity: concrete witnesses on the EXTRACTED function -/
 
 /-- Deny witness (no crypto involved): a leaf whose epoch predates `min_epoch` is rejected. -/
-theorem witness_deny_epoch (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64)
+theorem witness_deny_epoch (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64)
     (h : leaf.epoch.val < m.val) :
     ∃ v, tcb.dag.validate_chain leaf all rk m now = ok v ∧ verdict v = false := by
   obtain ⟨v, hv, hvv⟩ := validate_chain_complete leaf all rk m now
@@ -461,7 +476,7 @@ theorem witness_deny_epoch (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U
 
 /-- Permit witness: a root-issued, unexpired, current-epoch leaf whose signature the root key accepts is permitted.
     (Whether a given signature verifies is the crypto oracle's business; the theorem is about every outcome.) -/
-theorem witness_permit_root (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64)
+theorem witness_permit_root (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64)
     (hroot : leaf.issuer = .Root) (he : m.val ≤ leaf.epoch.val) (hx : now.val ≤ leaf.expiry.val)
     (hs : tcb.dag.root_signature_ok_pure rk leaf = true) (hc : tcb.dag.content_hash_matches_pure leaf = true) :
     ∃ v, tcb.dag.validate_chain leaf all rk m now = ok v ∧ verdict v = true := by
@@ -473,14 +488,14 @@ theorem witness_permit_root (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.
   simp [absP, h1, h2, hroot, absIssuer, hs, hc, MAX_CHAIN_DEPTH]
 
 /-- RT31-1 Deny witness: a leaf whose stored id is not its content hash is rejected, whatever else holds. -/
-theorem witness_deny_leaf_relabel (leaf : CP) (all : Slice CP) (rk : VK) (m now : Std.U64)
+theorem witness_deny_leaf_relabel (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64)
     (hc : tcb.dag.content_hash_matches_pure leaf = false) :
     ∃ v, tcb.dag.validate_chain leaf all rk m now = ok v ∧ verdict v = false := by
   obtain ⟨v, hv, hvv⟩ := validate_chain_complete leaf all rk m now
   exact ⟨v, hv, by rw [hvv]; simp [chainOk, hc]⟩
 
 /-- Both verdicts occur for one and the same oracle behaviour (the witnesses above apply simultaneously). -/
-theorem both_verdicts_reachable (leaf : CP) (all : Slice CP) (rk : VK) (now : Std.U64)
+theorem both_verdicts_reachable (leaf : CP) (all : Bundle) (rk : VK) (now : Std.U64)
     (hroot : leaf.issuer = .Root) (he : 1 ≤ leaf.epoch.val) (hx : now.val ≤ leaf.expiry.val)
     (hs : tcb.dag.root_signature_ok_pure rk leaf = true) (hc : tcb.dag.content_hash_matches_pure leaf = true)
     (m2 : Std.U64) (hm2 : leaf.epoch.val < m2.val) :

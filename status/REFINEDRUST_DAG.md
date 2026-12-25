@@ -45,3 +45,17 @@ NOT made.
   Until then the five mutants cannot be killed (stage A only proves safety, which the mutants keep).
 - RustBelt itself: RefinedRust's soundness theorem is the RustBelt-style semantic model (Iris, lambda-Rust lineage);
   a stage-A proof would give memory safety and panic freedom of the shipped code in that model.
+
+## Update 2026-12-26: D3 API applied (owner decision 3, 2026-12-25); nothing run
+Blockers 1 and 2 above are removed from `validate_chain`'s code: no `&'static str` (errors are the fieldless enum
+`ChainError`; its text lives in `chain_error.rs`, all `#[rr::skip]`) and no slice (`&Vec<CapabilityProof>`, `len()`).
+Reading the pinned stdlib (stdlib/vec/src/lib.rs @ 2862b1d8) shows `Vec::len` has a spec but the `Index` impls for
+`Vec`/slices are commented out, so `v[i]` has no spec. dag.rs therefore indexes the bundle in exactly one function,
+`proof_at`, which the harness marks `#[rr::only_spec]`: a std-library assumption (`all[i]` for `i < len`), verified by
+Verus (contract) and covered by Aeneas (`proof_at_spec`). check-proofs.sh now requires exactly the 4 Oracle functions +
+`proof_at` as only_spec (and its two pre-existing false failures are fixed: a comment in Chain.v and a doc comment in
+crate/src/lib.rs matched the grep). New probes: `vec_ref_len`, `vec_index`, `enum_error_result`.
+
+Still true: stage A proves type safety / no UB / no panic only; the functional spec (`Ok <-> validate_chain_spec`) is
+NOT attached, so the 5 mutants cannot be killed yet. The workflow now also runs on `proof/validate-chain-api-v2` and on
+PRs touching dag.rs. **No RefinedRust run exists for this code: push to GitHub is blocked (403).**

@@ -66,11 +66,11 @@ fn root_signature_ok(root_key: &VerifyingKey, p: &CapabilityProof) -> bool {
 /// The issuer key parses AND verifies `p`'s signature (two distinct deny reasons).
 #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r is Ok <==> spec_deleg_sig_ok(*p)))]
-fn delegated_signature_check(p: &CapabilityProof) -> Result<(), &'static str> {
-    let issuer_key = VerifyingKey::from_bytes(&p.issuer_pubkey).map_err(|_| "malformed issuer pubkey in proof")?;
+fn delegated_signature_check(p: &CapabilityProof) -> Result<(), ChainError> {
+    let issuer_key = VerifyingKey::from_bytes(&p.issuer_pubkey).map_err(|_| ChainError::MalformedIssuerKey)?;
     issuer_key
         .verify(&p.signing_message(), &Signature::from_bytes(&p.signature))
-        .map_err(|_| "intermediate signature verification failed")
+        .map_err(|_| ChainError::IntermediateSignatureInvalid)
 }
 
 /// Identity model (AT-5.1): subject_id = SHA-256(pubkey).
@@ -90,11 +90,9 @@ fn issuer_key_id(p: &CapabilityProof) -> [u8; 32] {
         r is None ==> forall|j: int| 0 <= j < all_proofs@.len() ==> !is_candidate(#[trigger] all_proofs@[j], *parent_hash),
         r is Some ==> is_first_candidate(all_proofs@, *parent_hash, r->0 as int),
 ))]
-// Indexing cannot panic: every index is < all_proofs.len(). Proved by `validate_chain_complete`
-// (formal/aeneas-real/Refinement.lean: the extracted function always returns `ok`, never panics) and by the
-// Verus bounds checks (status/VERUS_DIRECT.md).
-#[allow(clippy::indexing_slicing)]
-fn find_parent(all_proofs: &[CapabilityProof], parent_hash: &[u8; 32]) -> Option<usize> {
+// `&Vec` (D3): RefinedRust rejects slices. Element access only through `proof_at`.
+#[allow(clippy::ptr_arg)]
+fn find_parent(all_proofs: &Vec<CapabilityProof>, parent_hash: &[u8; 32]) -> Option<usize> {
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -103,7 +101,7 @@ fn find_parent(all_proofs: &[CapabilityProof], parent_hash: &[u8; 32]) -> Option
         decreases all_proofs@.len() - i,
     ))]
     while i < all_proofs.len() {
-        let p = &all_proofs[i];
+        let p = proof_at(all_proofs, i);
         if p.proof_hash == *parent_hash && content_hash_matches(p) {
             return Some(i);
         }
@@ -123,6 +121,38 @@ enum Step {
     Parent(usize),
 }
 
+/// Why `validate_chain` refused (owner decision D3, 2026-12-25: a typed error instead of `&'static str`, so
+/// RefinedRust can translate the signature). One variant per check, in walk order. The human-readable text of each
+/// (identical to the former strings) is `ChainError::as_str`, in tcb/chain_error.rs (diagnostics, not TCB logic).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainError {
+    LeafHashMismatch,
+    EpochTooOld,
+    Expired,
+    RootSignatureInvalid,
+    MalformedIssuerKey,
+    IntermediateSignatureInvalid,
+    ParentNotFound,
+    ResourceMismatch,
+    IssuerBindingMismatch,
+    AttenuationViolation,
+    ParentLacksDelegate,
+    DepthLimitExceeded,
+}
+
+/// The ONE place the bundle is indexed. D3: a `&Vec` + index interface instead of a slice (RefinedRust's frontend
+/// rejects slices; its stdlib gives `Vec::len` but no `Vec` indexing spec, so the RefinedRust harness states this
+/// function's contract `all[i]` as a std-library assumption, while Verus and Aeneas verify its body).
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires i < all_proofs@.len(),
+    ensures *r == all_proofs@[i as int],
+))]
+#[allow(clippy::indexing_slicing, clippy::ptr_arg)] // caller proves i < len (Verus requires; Aeneas: never fails)
+fn proof_at(all_proofs: &Vec<CapabilityProof>, i: usize) -> &CapabilityProof {
+    &all_proofs[i]
+}
+
 /// Every per-node check of the walk, in the original order.
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures
@@ -132,27 +162,25 @@ enum Step {
         r is Err ==> !node_accepts(*current, *root_key, min_epoch, now)
             && !node_has_step(*current, all_proofs@, min_epoch, now),
 ))]
-// Indexing cannot panic: every index is < all_proofs.len(). Proved by `validate_chain_complete`
-// (formal/aeneas-real/Refinement.lean: the extracted function always returns `ok`, never panics) and by the
-// Verus bounds checks (status/VERUS_DIRECT.md).
-#[allow(clippy::indexing_slicing)]
+// `&Vec` (D3): RefinedRust rejects slices. Element access only through `proof_at`.
+#[allow(clippy::ptr_arg)]
 fn check_node(
     current: &CapabilityProof,
-    all_proofs: &[CapabilityProof],
+    all_proofs: &Vec<CapabilityProof>,
     root_key: &VerifyingKey,
     min_epoch: u64,
     now: u64,
-) -> Result<Step, &'static str> {
+) -> Result<Step, ChainError> {
     // AT-3.1 fix: epoch check on every chain node, not just the leaf.
     // A delegator whose key was compromised in epoch N cannot serve as a
     // valid chain link even if the leaf was reissued in a later epoch.
     if current.epoch < min_epoch {
-        return Err("delegation chain node epoch predates minimum required epoch");
+        return Err(ChainError::EpochTooOld);
     }
 
     // Every node must be unexpired (same boundary as engine::verify: valid iff expiry >= now).
     if current.expiry < now {
-        return Err("delegation chain node has expired");
+        return Err(ChainError::Expired);
     }
 
     match &current.issuer {
@@ -160,7 +188,7 @@ fn check_node(
             if root_signature_ok(root_key, current) {
                 Ok(Step::Accept)
             } else {
-                Err("root signature verification failed")
+                Err(ChainError::RootSignatureInvalid)
             }
         }
 
@@ -171,19 +199,19 @@ fn check_node(
             }
             let pi = match find_parent(all_proofs, parent_hash) {
                 Some(i) => i,
-                None => return Err("parent proof not found in bundle"),
+                None => return Err(ChainError::ParentNotFound),
             };
             proof! {
                 lemma_first_parent_is(all_proofs@, *parent_hash, pi as int);
             }
-            let parent = &all_proofs[pi];
+            let parent = proof_at(all_proofs, pi);
 
             // Resource propagation: a delegator may only grant caps for the
             // same resource they were themselves granted. Without this check,
             // a compromised delegator with a root-signed cap for R1 could issue
             // a child cap for R2, redirecting root authority to an unauthorized resource.
             if current.resource_hash != parent.resource_hash {
-                return Err("delegation chain resource mismatch");
+                return Err(ChainError::ResourceMismatch);
             }
 
             // AT-5.1 fix: the principal this node claims as issuer must be
@@ -191,17 +219,17 @@ fn check_node(
             // Without this, an attacker who knows the parent proof can sign a
             // child with their own key and set parent_hash to the real parent.
             if issuer_key_id(current) != parent.subject_id {
-                return Err("issuer pubkey does not correspond to parent subject identity");
+                return Err(ChainError::IssuerBindingMismatch);
             }
 
             // Attenuation: a delegator cannot grant rights they don't possess.
             if (current.rights & !parent.rights) != 0 {
-                return Err("attenuation violation: child rights exceed parent");
+                return Err(ChainError::AttenuationViolation);
             }
 
             // A parent may only delegate if it holds the delegate right itself.
             if (parent.rights & RIGHT_DELEGATE) == 0 {
-                return Err("delegation chain parent lacks the delegate right");
+                return Err(ChainError::ParentLacksDelegate);
             }
 
             Ok(Step::Parent(pi))
@@ -228,31 +256,29 @@ fn check_node(
 /// Depth: at most `MAX_CHAIN_DEPTH` = 16 delegations, i.e. at most 17 nodes including the root grant.
 /// A 17-node chain is accepted; an 18-node chain is refused.
 ///
-/// Returns `Ok(())` if the chain is valid; `Err(reason)` otherwise.
+/// Returns `Ok(())` if the chain is valid; `Err(ChainError::..)` naming the first failed check otherwise.
 ///
 /// Verified (Verus): `Ok` exactly when `chain_valid` holds (status/VERUS_DIRECT.md).
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures
         r is Ok <==> chain_valid(*leaf, all_proofs@, *root_key, min_epoch, now),
 ))]
-// Indexing cannot panic: every index is < all_proofs.len(). Proved by `validate_chain_complete`
-// (formal/aeneas-real/Refinement.lean: the extracted function always returns `ok`, never panics) and by the
-// Verus bounds checks (status/VERUS_DIRECT.md).
-#[allow(clippy::indexing_slicing)]
+// `&Vec` (D3): RefinedRust rejects slices. Element access only through `proof_at`.
+#[allow(clippy::ptr_arg)]
 pub fn validate_chain(
     leaf: &CapabilityProof,
-    all_proofs: &[CapabilityProof],
+    all_proofs: &Vec<CapabilityProof>,
     root_key: &VerifyingKey,
     min_epoch: u64,
     now: u64,
-) -> Result<(), &'static str> {
+) -> Result<(), ChainError> {
     proof! {
         assert(MAX_CHAIN_DEPTH as int == spec_max_chain_depth());
         lemma_walk_ok_iff_chain_valid(*leaf, all_proofs@, *root_key, min_epoch, now);
     }
     // RT31-1: a relabelled leaf would carry an identity its signature never committed to.
     if !content_hash_matches(leaf) {
-        return Err("leaf proof_hash does not match its content");
+        return Err(ChainError::LeafHashMismatch);
     }
 
     // depth 0: the leaf (the depth guard cannot fire here)
@@ -273,17 +299,20 @@ pub fn validate_chain(
     ))]
     loop {
         if depth > MAX_CHAIN_DEPTH {
-            return Err("delegation chain depth limit exceeded");
+            return Err(ChainError::DepthLimitExceeded);
         }
         depth += 1;
 
-        match check_node(&all_proofs[next], all_proofs, root_key, min_epoch, now) {
+        match check_node(proof_at(all_proofs, next), all_proofs, root_key, min_epoch, now) {
             Ok(Step::Accept) => return Ok(()),
             Ok(Step::Parent(i)) => next = i,
             Err(e) => return Err(e),
         }
     }
 }
+
+#[path = "chain_error.rs"]
+mod chain_error;
 
 #[cfg(test)]
 #[path = "dag_tests.rs"]

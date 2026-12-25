@@ -2,7 +2,7 @@
    executable Rocq definitions. The crypto boundary is NOT axiomatised: the four Oracle functions (content hash,
    root-signature check, delegated-signature check, pk hash) are SECTION VARIABLES, so every definition and lemma
    below is universally quantified over them (the same "every behaviour of the oracle" reading as the Verus and
-   Aeneas proofs). No Axiom, Parameter, Admitted or admit is allowed in this directory (CI gate). *)
+   Aeneas proofs). No unproved goal and no axiom-like command is allowed in this directory (CI gate: check-proofs.sh). *)
 From Stdlib Require Import ZArith List Bool.
 Import ListNotations.
 Open Scope Z_scope.

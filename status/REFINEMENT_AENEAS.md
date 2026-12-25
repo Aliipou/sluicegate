@@ -268,3 +268,13 @@ Changes:
 - Local lib tests: 317 passed, 0 failed.
 - All 5 mutant patterns occur exactly once in the new dag.rs.
 - refine-aeneas.yml now also triggers on `refine/aeneas-validate-chain-main`.
+
+## Update 2026-12-26: D3 API (owner decision 3, 2026-12-25) - Refinement.lean adapted, NOT RE-RUN
+dag.rs now takes `&Vec<CapabilityProof>` and returns `Result<_, ChainError>`; element access is only through
+`proof_at` (`&all_proofs[i]`). Refinement.lean changes: `Slice CP` -> `alloc.vec.Vec CP` (`Bundle`), `Str` ->
+`tcb.dag.ChainError` (`CErr`), `Slice.len`/`Slice.len_val` -> `alloc.vec.Vec.len`/`len_val`, and a new lemma
+`proof_at_spec` (via `alloc.vec.Vec.index_slice_index` + `alloc.vec.Vec.index_usize_spec`, names checked against
+the Aeneas source at the pinned rev 6aaefc2). gen_externals.py: the `Inhabited` instance for the pure delegated-signature
+result is now over `ChainError`. The statements of the theorems are unchanged apart from these types. The proof was
+written without a local Aeneas/Mathlib build: **it has not been checked** (refine-aeneas.yml must run; push is blocked).
+The 5 mutant patterns of mutate.sh are unchanged and still occur exactly once in dag.rs.
