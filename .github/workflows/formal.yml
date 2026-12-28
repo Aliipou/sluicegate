@@ -5,7 +5,7 @@ name: Formal verification
 
 on:
   push:
-    branches: [main, integration, spec-core, tcb-core, with-legitimacy]
+    branches: [main, integration, spec-core, tcb-core, with-legitimacy, feat/protocol-v2]
     paths:
       - "formal/**"
       - ".github/workflows/formal.yml"
