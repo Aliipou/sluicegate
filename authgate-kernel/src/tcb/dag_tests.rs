@@ -20,6 +20,7 @@ fn make_root_proof(
 ) -> CapabilityProof {
     let issuer_pubkey = root_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,
@@ -47,6 +48,7 @@ fn make_delegated_proof(
 ) -> CapabilityProof {
     let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,

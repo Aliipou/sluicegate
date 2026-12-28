@@ -7,7 +7,7 @@
 //! All tests go through the public `CallGate::execute` entry point.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use authgate_kernel::tcb::call_gate::CallGate;
+use authgate_kernel::tcb::call_gate::{CallGate, TrustedState};
 use authgate_kernel::tcb::consent::ConsentRecord;
 use authgate_kernel::tcb::types::{
     CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, RIGHT_DELEGATE,
@@ -16,6 +16,25 @@ use authgate_kernel::tcb::types::{
 use ed25519_dalek::{Signer, SigningKey};
 use rand_core::OsRng;
 use sha2::{Digest, Sha256};
+
+
+/// Protocol v2 (D2): revocations and the min epoch live in the host's `TrustedState`, not in the action. This test
+/// file was written against v1 (`action(.., revs)`); `Req` carries the revocations and `Gate::execute` installs them
+/// into a fresh host-side `CallGate` (min epoch 1) before verifying, so every assertion below is unchanged.
+struct Req {
+    action: CanonicalAction,
+    revs: Vec<RevocationProof>,
+}
+struct Gate(ed25519_dalek::VerifyingKey);
+impl Gate {
+    fn execute(&self, req: &Req, now: u64) -> authgate_kernel::tcb::types::Decision {
+        let mut g = CallGate::new(self.0, TrustedState::new(1));
+        for r in &req.revs {
+            let _ = g.revoke(r.clone()); // a forged revocation is refused here, as the v1 kernel ignored it
+        }
+        g.execute(&req.action, now)
+    }
+}
 
 const RESOURCE: [u8; 32] = [0x02; 32];
 const NOW: u64 = 1_000_000;
@@ -39,6 +58,7 @@ fn seal(mut p: CapabilityProof, signer: &SigningKey) -> CapabilityProof {
 fn cap(signer: &SigningKey, issuer: IssuerRef, subject: [u8; 32], rights: u64) -> CapabilityProof {
     seal(
         CapabilityProof {
+            version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -55,6 +75,7 @@ fn cap(signer: &SigningKey, issuer: IssuerRef, subject: [u8; 32], rights: u64) -
 
 fn revocation(root: &SigningKey, target: [u8; 32]) -> RevocationProof {
     let mut r = RevocationProof {
+        version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
         target_proof_hash: target,
         revoked_at: NOW - 1,
         signature: [0u8; 64],
@@ -67,22 +88,21 @@ fn action(
     caps: Vec<CapabilityProof>,
     revs: Vec<RevocationProof>,
     consents: Vec<ConsentRecord>,
-) -> CanonicalAction {
+) -> Req {
     let mut a = CanonicalAction {
+        version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
         actor_id: ACTOR,
         resource_hash: RESOURCE,
         required_rights: RIGHT_READ,
         capability_proofs: caps,
-        revocation_proofs: revs,
         nonce: [7u8; 16],
         timestamp: NOW,
-        min_epoch: 1,
         requires_consent: !consents.is_empty(),
         consent_proofs: consents,
         binding_hash: [0u8; 32],
     };
     a.binding_hash = a.compute_hash();
-    a
+    Req { action: a, revs }
 }
 
 fn deny_reason(d: &Decision) -> &'static str {
@@ -95,7 +115,7 @@ fn deny_reason(d: &Decision) -> &'static str {
 #[test]
 fn control_honest_leaf_permitted_and_honest_revocation_denies() {
     let root = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
     assert!(gate
         .execute(&action(vec![leaf.clone()], vec![], vec![]), NOW)
@@ -108,7 +128,7 @@ fn control_honest_leaf_permitted_and_honest_revocation_denies() {
 #[test]
 fn leaf_with_tampered_proof_hash_is_refused_even_if_not_revoked() {
     let root = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let mut leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
     leaf.proof_hash = [0xEE; 32];
     let d = gate.execute(&action(vec![leaf], vec![], vec![]), NOW);
@@ -122,7 +142,7 @@ fn leaf_with_tampered_proof_hash_is_refused_even_if_not_revoked() {
 fn delegated_leaf_with_tampered_proof_hash_is_refused() {
     let root = key();
     let delegator = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let parent = cap(
         &root,
         IssuerRef::Root,
@@ -153,6 +173,7 @@ fn delegated_leaf_with_tampered_proof_hash_is_refused() {
 
 fn consent(grantor: &SigningKey) -> ConsentRecord {
     let mut c = ConsentRecord {
+        version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
         grantor: sid(grantor),
         grantee: ACTOR,
         resource_hash: RESOURCE,
@@ -173,7 +194,7 @@ fn consent(grantor: &SigningKey) -> ConsentRecord {
 fn consent_control_honest_consent_permitted_and_revocation_denies() {
     let root = key();
     let grantor = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
     let c = consent(&grantor);
     assert!(gate
@@ -188,7 +209,7 @@ fn consent_control_honest_consent_permitted_and_revocation_denies() {
 fn revoked_consent_with_relabelled_consent_id_stays_denied() {
     let root = key();
     let grantor = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
     let c = consent(&grantor);
     let rev = revocation(&root, c.consent_id);
@@ -239,7 +260,7 @@ fn chain(root: &SigningKey, delegations: usize) -> Vec<CapabilityProof> {
 #[test]
 fn depth_boundary_17_nodes_accepted_18_refused() {
     let root = key();
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
 
     let ok = chain(&root, 16);
     assert_eq!(ok.len(), 17);

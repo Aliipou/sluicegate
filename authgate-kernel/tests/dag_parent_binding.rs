@@ -7,7 +7,7 @@
 //! the vulnerable and the fixed kernel, and so they exercise the real decision path.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use authgate_kernel::tcb::call_gate::CallGate;
+use authgate_kernel::tcb::call_gate::{CallGate, TrustedState};
 use authgate_kernel::tcb::types::{
     CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, RIGHT_DELEGATE,
     RIGHT_READ, RIGHT_WRITE,
@@ -15,6 +15,25 @@ use authgate_kernel::tcb::types::{
 use ed25519_dalek::{Signer, SigningKey};
 use rand_core::OsRng;
 use sha2::{Digest, Sha256};
+
+
+/// Protocol v2 (D2): revocations and the min epoch live in the host's `TrustedState`, not in the action. This test
+/// file was written against v1 (`action(.., revs)`); `Req` carries the revocations and `Gate::execute` installs them
+/// into a fresh host-side `CallGate` (min epoch EPOCH) before verifying, so every assertion below is unchanged.
+struct Req {
+    action: CanonicalAction,
+    revs: Vec<RevocationProof>,
+}
+struct Gate(ed25519_dalek::VerifyingKey);
+impl Gate {
+    fn execute(&self, req: &Req, now: u64) -> authgate_kernel::tcb::types::Decision {
+        let mut g = CallGate::new(self.0, TrustedState::new(EPOCH));
+        for r in &req.revs {
+            let _ = g.revoke(r.clone()); // a forged revocation is refused here, as the v1 kernel ignored it
+        }
+        g.execute(&req.action, now)
+    }
+}
 
 const RESOURCE: [u8; 32] = [0x02; 32];
 const EPOCH: u64 = 1;
@@ -39,6 +58,7 @@ fn seal_proof(mut p: CapabilityProof, signer: &SigningKey) -> CapabilityProof {
 fn root_cap(root: &SigningKey, subject: [u8; 32], rights: u64, expiry: u64) -> CapabilityProof {
     seal_proof(
         CapabilityProof {
+            version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -62,6 +82,7 @@ fn delegated_cap(
 ) -> CapabilityProof {
     seal_proof(
         CapabilityProof {
+            version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -78,6 +99,7 @@ fn delegated_cap(
 
 fn revocation(root: &SigningKey, target: [u8; 32]) -> RevocationProof {
     let mut r = RevocationProof {
+        version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
         target_proof_hash: target,
         revoked_at: NOW - 10,
         signature: [0u8; 64],
@@ -91,22 +113,21 @@ fn action(
     required: u64,
     caps: Vec<CapabilityProof>,
     revs: Vec<RevocationProof>,
-) -> CanonicalAction {
+) -> Req {
     let mut a = CanonicalAction {
+        version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
         actor_id: actor,
         resource_hash: RESOURCE,
         required_rights: required,
         capability_proofs: caps,
-        revocation_proofs: revs,
         nonce: [7u8; 16],
         timestamp: NOW,
-        min_epoch: EPOCH,
         requires_consent: false,
         consent_proofs: vec![],
         binding_hash: [0u8; 32],
     };
     a.binding_hash = a.compute_hash();
-    a
+    Req { action: a, revs }
 }
 
 /// (a) Relabelled parent. The delegator D holds two root grants:
@@ -130,7 +151,7 @@ fn a_relabelled_parent_is_not_accepted() {
     );
     let rev_p2 = revocation(&root, p2.proof_hash);
     let child = delegated_cap(&d, p1.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
 
     // Control: honest use of p2 is denied (revoked); honest use of p1 for WRITE is denied (attenuation).
     let honest_p2_child = delegated_cap(&d, p2.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
@@ -193,7 +214,7 @@ fn b_shadowing_entry_with_the_same_claimed_hash_is_not_used() {
     let child = delegated_cap(&d, p1.proof_hash, sid(&actor), RIGHT_WRITE, FAR);
     let mut shadow = p2;
     shadow.proof_hash = p1.proof_hash;
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let d_ = gate.execute(
         &action(sid(&actor), RIGHT_WRITE, vec![shadow, p1, child], vec![]),
         NOW,
@@ -213,7 +234,7 @@ fn c_expired_intermediate_node_is_rejected() {
     let actor = key();
     let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW - 1);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, FAR);
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let d_ = gate.execute(
         &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),
         NOW,
@@ -233,7 +254,7 @@ fn d_parent_without_delegate_right_cannot_delegate() {
     let actor = key();
     let p = root_cap(&root, sid(&d), RIGHT_READ, FAR);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, FAR);
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     let d_ = gate.execute(
         &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),
         NOW,
@@ -253,7 +274,7 @@ fn control_honest_chain_is_permitted() {
     let actor = key();
     let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW);
     let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, NOW);
-    let gate = CallGate::new(root.verifying_key());
+    let gate = Gate(root.verifying_key());
     assert_eq!(
         gate.execute(
             &action(sid(&actor), RIGHT_READ, vec![p, child], vec![]),

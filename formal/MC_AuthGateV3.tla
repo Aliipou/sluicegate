@@ -159,7 +159,7 @@ ValidAction == [
   actor_id        |-> "a1",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {RootCap},
   binding_valid   |-> TRUE
@@ -169,7 +169,7 @@ DelegatedAction == [
   actor_id        |-> "a2",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {DelegCap, RootCap},
   binding_valid   |-> TRUE
@@ -179,7 +179,7 @@ StaleEpochAction == [    \* AT-3: leaf cap epoch < min_epoch
   actor_id        |-> "a1",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 2,   \* min_epoch=2 but StaleCap.epoch=0 < 2 → Deny
+  claimed_epoch   |-> 2,   \* StaleCap.epoch=0: denied once the host epoch is >= 1 (claim ignored)
   timestamp       |-> 1,
   cap_bundle      |-> {StaleCap},
   binding_valid   |-> TRUE
@@ -189,7 +189,7 @@ BadSigAction == [         \* AT-2: invalid signature in cap
   actor_id        |-> "a1",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {BadSigCap},
   binding_valid   |-> TRUE
@@ -199,7 +199,7 @@ ImpersonationAction == [  \* AT-5: issuer pubkey does not hash to parent subject
   actor_id        |-> "a2",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {ImpersonationCap, RootCap},
   binding_valid   |-> TRUE
@@ -209,7 +209,7 @@ WrongActorAction == [     \* AT-1: actor_id does not match any cap subject_id
   actor_id        |-> "a3",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {RootCap},   \* RootCap.subject_id = a1 ≠ a3
   binding_valid   |-> TRUE
@@ -219,7 +219,7 @@ TamperedAction == [       \* AT-7: binding_valid=FALSE (post-seal tamper)
   actor_id        |-> "a1",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {RootCap},
   binding_valid   |-> FALSE
@@ -229,7 +229,7 @@ EscalationAction == [     \* AT-4: requires WRITE but no cap grants WRITE
   actor_id        |-> "a1",
   resource_hash   |-> "r1",
   required_rights |-> {"WRITE"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {RootCap},   \* RootCap.rights = {READ} — WRITE not covered
   binding_valid   |-> TRUE
@@ -239,13 +239,24 @@ StaleIntermediateAction == [   \* AT-3.1: intermediate chain node epoch stale
   actor_id        |-> "a2",
   resource_hash   |-> "r1",
   required_rights |-> {"READ"},
-  min_epoch       |-> 1,
+  claimed_epoch   |-> 1,
   timestamp       |-> 1,
   cap_bundle      |-> {StaleIntermediateCap, RootCap},
   binding_valid   |-> TRUE
 ]
 
+AdapterLowEpochAction == [   \* MB-F1: the adapter claims epoch 0 to reuse a stale cap
+  actor_id        |-> "a1",
+  resource_hash   |-> "r1",
+  required_rights |-> {"READ"},
+  claimed_epoch   |-> 0,
+  timestamp       |-> 1,
+  cap_bundle      |-> {StaleCap},
+  binding_valid   |-> TRUE
+]
+
 MCActions == {
+  AdapterLowEpochAction,
   ValidAction,
   DelegatedAction,
   StaleEpochAction,

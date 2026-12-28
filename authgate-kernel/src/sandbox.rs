@@ -34,7 +34,7 @@ pub use inner::*;
 
 #[cfg(feature = "sandbox")]
 mod inner {
-    use crate::tcb::call_gate::CallGate;
+    use crate::tcb::call_gate::{CallGate, TrustedState};
     use crate::tcb::types::{
         CanonicalAction, Decision, Rights,
         RIGHT_MODEL_INVOKE, RIGHT_NETWORK, RIGHT_READ, RIGHT_SPAWN, RIGHT_WRITE,
@@ -98,9 +98,10 @@ mod inner {
     }
 
     impl SandboxedExecutor {
-        pub fn new(root_key: VerifyingKey) -> Self {
+        /// v2: `state` is the host's trusted min epoch and revocations (see `tcb::call_gate::TrustedState`).
+        pub fn new(root_key: VerifyingKey, state: TrustedState) -> Self {
             Self {
-                gate:   CallGate::new(root_key),
+                gate:   CallGate::new(root_key, state),
                 engine: Engine::default(),
             }
         }
@@ -232,6 +233,7 @@ mod inner {
 
         fn make_cap(root_sk: &SigningKey, rights: Rights) -> CapabilityProof {
             let mut p = CapabilityProof {
+                version: crate::tcb::types::PROTOCOL_VERSION,
                 proof_hash:    [0; 32],
                 subject_id:    ACTOR,
                 resource_hash: RESOURCE,
@@ -250,14 +252,13 @@ mod inner {
         fn make_action(root_sk: &SigningKey, rights: Rights) -> (CanonicalAction, SigningKey) {
             let cap = make_cap(root_sk, rights);
             let mut a = CanonicalAction {
+                version: crate::tcb::types::PROTOCOL_VERSION,
                 actor_id:           ACTOR,
                 resource_hash:      RESOURCE,
                 required_rights:    rights,
                 capability_proofs:  vec![cap],
-                revocation_proofs:  vec![],
                 nonce:              [0xEE; 16],
                 timestamp:          NOW,
-                min_epoch:          MIN_EPOCH,
                 requires_consent:   false,
                 consent_proofs:     vec![],
                 binding_hash:       [0; 32],
@@ -343,7 +344,7 @@ mod inner {
         #[test]
         fn read_tool_permits_and_executes() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_READ);
             let wasm = wat::parse_str(WAT_READ_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, b"hello".to_vec(), NOW);
@@ -353,7 +354,7 @@ mod inner {
         #[test]
         fn write_tool_permits_and_executes() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_WRITE);
             let wasm = wat::parse_str(WAT_WRITE_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -364,7 +365,7 @@ mod inner {
         #[test]
         fn output_bytes_collected_correctly() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_WRITE);
             let wasm = wat::parse_str(WAT_WRITE_THREE).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -374,7 +375,7 @@ mod inner {
         #[test]
         fn network_tool_permits_with_network_right() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_NETWORK);
             let wasm = wat::parse_str(WAT_NETWORK_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -384,7 +385,7 @@ mod inner {
         #[test]
         fn model_invoke_with_correct_right() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_MODEL_INVOKE);
             let wasm = wat::parse_str(WAT_MODEL_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -394,7 +395,7 @@ mod inner {
         #[test]
         fn read_write_tool_with_both_rights_linked() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_READ | RIGHT_WRITE);
             let wasm = wat::parse_str(WAT_READ_WRITE_TOOL).expect("valid WAT");
             // input[0] = 42; tool reads it and writes it to output
@@ -408,7 +409,7 @@ mod inner {
         #[test]
         fn read_tool_denied_when_capability_expired() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             // Cap expired at NOW - 1
             let mut cap = make_cap(&root_sk, RIGHT_READ);
             cap.expiry = NOW - 1;
@@ -416,14 +417,13 @@ mod inner {
             cap.signature = root_sk.sign(&cap.signing_message()).to_bytes();
             cap.proof_hash = Sha256::digest(cap.to_canonical_bytes()).into();
             let mut action = CanonicalAction {
+                version: crate::tcb::types::PROTOCOL_VERSION,
                 actor_id:          ACTOR,
                 resource_hash:     RESOURCE,
                 required_rights:   RIGHT_READ,
                 capability_proofs: vec![cap],
-                revocation_proofs: vec![],
                 nonce:             [0xEE; 16],
                 timestamp:         NOW,
-                min_epoch:         MIN_EPOCH,
                 requires_consent:  false,
                 consent_proofs:    vec![],
                 binding_hash:      [0; 32],
@@ -438,7 +438,7 @@ mod inner {
         fn tool_denied_when_wrong_root_key() {
             let root_sk = rk();
             let wrong_sk = rk(); // executor will use wrong_sk's verifying key
-            let executor = SandboxedExecutor::new(wrong_sk.verifying_key());
+            let executor = SandboxedExecutor::new(wrong_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_READ); // signed by root_sk
             let wasm = wat::parse_str(WAT_READ_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -453,7 +453,7 @@ mod inner {
         #[test]
         fn write_tool_blocked_with_only_read_right() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             // Action has only RIGHT_READ, but tool imports write_byte
             let (action, _) = make_action(&root_sk, RIGHT_READ);
             let wasm = wat::parse_str(WAT_WRITE_TOOL).expect("valid WAT");
@@ -471,7 +471,7 @@ mod inner {
         #[test]
         fn network_tool_blocked_without_network_right() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_READ); // only READ, not NETWORK
             let wasm = wat::parse_str(WAT_NETWORK_TOOL).expect("valid WAT");
             let result = executor.execute(&action, &wasm, vec![], NOW);
@@ -481,7 +481,7 @@ mod inner {
         #[test]
         fn invalid_wasm_bytes_returns_runtime_error() {
             let root_sk = rk();
-            let executor = SandboxedExecutor::new(root_sk.verifying_key());
+            let executor = SandboxedExecutor::new(root_sk.verifying_key(), TrustedState::new(MIN_EPOCH));
             let (action, _) = make_action(&root_sk, RIGHT_READ);
             let garbage = b"this is not wasm";
             let result = executor.execute(&action, garbage, vec![], NOW);

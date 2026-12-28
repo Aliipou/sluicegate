@@ -8,14 +8,22 @@
   not cryptographic hardness.
 
   ── Invariants (stated as theorems, TLC model pending) ────────────────────────
-  I1. EpochSafety      — no cap with epoch < min_epoch produces Permit
+  I1. EpochSafety      — no cap with epoch < the host's min epoch produces Permit (v2)
   I2. IdentityBinding  — issuer_pubkey hashes to parent.subject_id (AT-5.1)
   I3. Attenuation      — child.rights ⊆ parent.rights in every delegation node
   I4. RevocationSafety — explicitly revoked proof hashes never produce Permit
   I5. CompositionMono  — session accumulated_rights never decreases
   I6. ResourceBinding  — Permit only when cap.resource_hash == action.resource_hash
-  I7. ChainEpoch       — every delegation chain node epoch >= min_epoch (AT-3.1)
+  I7. ChainEpoch       — every delegation chain node epoch >= the host's min epoch (AT-3.1)
   I8. ChainComplete    — every Delegated node's parent_hash resolves in the bundle
+
+  ── Protocol v2 (owner decision D2, 2026-12-25; MB-F1) ──────────────────────────
+  The minimum epoch and the revoked set are HOST state (global_epoch, revoked_set), never fields the adapter
+  chooses. ExecuteVerify no longer assumes the adapter uses the current epoch: the adapter may claim any epoch
+  (claimed_epoch) and v2 Verify ignores it. AdapterChoosesEpoch = TRUE is the v1 / MB-F1 variant (Verify uses
+  the claimed epoch); TLC must find an EpochSafety violation there (MC_AuthGateV3_broken_adapter_epoch.cfg).
+  Byte formats (domain tags, issuer in the capability hash) are below this model's abstraction: signatures and
+  hashes are the abstract sig_valid / binding_valid / Hash.
 
   ── Branch ────────────────────────────────────────────────────────────────────
   spec-core — research / formal verification track
@@ -36,11 +44,13 @@ CONSTANTS
   RootKey,       \* Distinguished root key — element of PublicKeys
   MaxChainDepth, \* Delegation depth limit (= 16 in Rust impl)
   MaxEpoch,      \* Upper bound for TLC model checking
-  Hash(_)        \* Abstract injective function: PublicKey -> Actor (SHA-256 in impl)
+  Hash(_),       \* Abstract injective function: PublicKey -> Actor (SHA-256 in impl)
+  AdapterChoosesEpoch \* FALSE = protocol v2; TRUE = v1 / MB-F1 broken variant (epoch from the action)
 
 ASSUME MaxChainDepth \in Nat /\ MaxChainDepth > 0
 ASSUME MaxEpoch \in Nat /\ MaxEpoch > 0
 ASSUME RootKey \in PublicKeys
+ASSUME AdapterChoosesEpoch \in BOOLEAN
 \* Hash injectivity — no two distinct keys map to the same actor identity.
 ASSUME \A k1, k2 \in PublicKeys : Hash(k1) = Hash(k2) => k1 = k2
 
@@ -74,7 +84,7 @@ CanonicalAction == [
   actor_id        : Actors,
   resource_hash   : Resources,
   required_rights : SUBSET AllRights,
-  min_epoch       : Nat,
+  claimed_epoch   : Nat,     \* adapter-chosen; v2 Verify ignores it (the Rust v2 action has no epoch field)
   timestamp       : Nat,
   cap_bundle      : SUBSET CapabilityProof,
   binding_valid   : BOOLEAN  \* abstracts SHA-256 binding_hash check
@@ -128,15 +138,16 @@ ValidChain(leaf, bundle, min_epoch_val) ==
 \* This is the positive form: Permit = ∃ valid cap. Deny = ¬∃ valid cap.
 \* Mirrors the Rust engine.rs semantics exactly.
 
-Verify(action, revoked_set_var, now) ==
+Verify(action, revoked_set_var, trusted_epoch, now) ==
   IF ~action.binding_valid THEN "Deny"   \* L1: canonical gate
   ELSE
-    LET actor_caps == {c \in action.cap_bundle : c.subject_id = action.actor_id}
+    LET mep == IF AdapterChoosesEpoch THEN action.claimed_epoch ELSE trusted_epoch  \* v2: host epoch
+        actor_caps == {c \in action.cap_bundle : c.subject_id = action.actor_id}
         valid_caps == {c \in actor_caps :
           /\ c.resource_hash = action.resource_hash     \* I6
           /\ c.expiry >= now                            \* expiry
-          /\ c.epoch >= action.min_epoch                \* I1 leaf epoch
-          /\ ValidChain(c, action.cap_bundle, action.min_epoch) \* I2 I3 I7 I8
+          /\ c.epoch >= mep                             \* I1 leaf epoch
+          /\ ValidChain(c, action.cap_bundle, mep)      \* I2 I3 I7 I8
           /\ action.required_rights \subseteq c.rights  \* rights coverage
           /\ c.proof_hash \notin revoked_set_var}        \* I4 revocation
     IN IF valid_caps = {} THEN "Deny" ELSE "Permit"
@@ -153,8 +164,8 @@ VARIABLES
   global_epoch,       \* Nat — current minimum epoch; only advances
   revoked_set,        \* SUBSET ProofHashes — explicitly revoked proof hashes
   session_rights,     \* [Actors -> SUBSET AllRights] — accumulated session rights
-  audit_log           \* Seq of [action, decision, revoked_at] records
-                      \* revoked_at: snapshot of revoked_set AT decision time
+  audit_log           \* Seq of [action, decision, revoked_at, epoch_at] records
+                      \* revoked_at / epoch_at: snapshots of the HOST state AT decision time
 
 vars == <<global_epoch, revoked_set, session_rights, audit_log>>
 
@@ -166,16 +177,18 @@ TypeInvariant ==
        /\ audit_log[i].action \in CanonicalAction
        /\ audit_log[i].decision \in Decision
        /\ audit_log[i].revoked_at \subseteq ProofHashes
+       /\ audit_log[i].epoch_at \in Nat
 
 \* ── Safety invariants ───────────────────────────────────────────────────────
 
-\* I1: Epoch Safety — every Permit in audit_log was issued with cap.epoch >= min_epoch.
+\* I1: Epoch Safety — every Permit in audit_log was issued with cap.epoch >= the HOST's epoch at that moment
+\* (v2: stated against the trusted snapshot, never against anything the adapter put in the action).
 EpochSafety ==
   \A i \in 1..Len(audit_log) :
     audit_log[i].decision = "Permit" =>
       LET a == audit_log[i].action
           actor_caps == {c \in a.cap_bundle : c.subject_id = a.actor_id}
-      IN \A c \in actor_caps : c.epoch >= a.min_epoch
+      IN \A c \in actor_caps : c.epoch >= audit_log[i].epoch_at
 
 \* I2: Identity Binding — every Delegated cap in any Permit has issuer binding.
 IdentityBinding ==
@@ -235,7 +248,7 @@ ChainEpoch ==
     audit_log[i].decision = "Permit" =>
       \A c \in audit_log[i].action.cap_bundle :
         ValidChain(c, audit_log[i].action.cap_bundle,
-                   audit_log[i].action.min_epoch)
+                   audit_log[i].epoch_at)
 
 \* ── State transitions ───────────────────────────────────────────────────────
 
@@ -264,12 +277,13 @@ Revoke(proof_hash) ==
 \* On Permit: updates session_rights for the actor (composition tracking).
 ExecuteVerify(action, now) ==
   /\ action \in CanonicalAction
-  /\ action.min_epoch = global_epoch   \* caller must use the current epoch
-  /\ LET d == Verify(action, revoked_set, now)
+  \* v2: NO assumption on what the adapter claims (v1 required action.min_epoch = global_epoch: MB-F1).
+  /\ LET d == Verify(action, revoked_set, global_epoch, now)
      IN /\ audit_log' = Append(audit_log,
                                [action     |-> action,
                                 decision   |-> d,
-                                revoked_at |-> revoked_set])  \* snapshot
+                                revoked_at |-> revoked_set,   \* snapshot
+                                epoch_at   |-> global_epoch])  \* snapshot
         /\ IF d = "Permit"
            THEN session_rights' =
                   [session_rights EXCEPT
@@ -340,8 +354,8 @@ PermitSoundness ==
           actor_caps == {c \in a.cap_bundle : c.subject_id = a.actor_id}
           valid_caps == {c \in actor_caps :
             /\ c.resource_hash = a.resource_hash
-            /\ c.epoch >= a.min_epoch
-            /\ ValidChain(c, a.cap_bundle, a.min_epoch)
+            /\ c.epoch >= audit_log[i].epoch_at
+            /\ ValidChain(c, a.cap_bundle, audit_log[i].epoch_at)
             /\ a.required_rights \subseteq c.rights
             /\ c.proof_hash \notin audit_log[i].revoked_at}
       IN valid_caps # {}
@@ -376,7 +390,7 @@ THEOREM Spec => []BigSafety
 THEOREM Spec => [](PermitSoundness => RevocationSafety)
 
 \* Lattice theorem T4: PermitSoundness implies EpochSafety.
-\* Proof sketch: valid_caps requires c.epoch >= a.min_epoch (I1 leaf epoch)
+\* Proof sketch: valid_caps requires c.epoch >= epoch_at (I1 leaf epoch)
 \* and ValidChain (which requires all chain nodes >= min_epoch, i.e., I7).
 THEOREM Spec => [](PermitSoundness => EpochSafety)
 
