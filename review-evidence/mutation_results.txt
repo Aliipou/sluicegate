@@ -1,0 +1,10 @@
+Scratch copy of authgate-kernel (not the repo); each mutant changes one security check to `if false && ...`; run: cargo test --lib --no-default-features
+BASELINE: 306 passed, 0 failed
+M1 attenuation check removed (dag.rs): KILLED (5 tests fail)
+M2 resource propagation removed (dag.rs): KILLED (3 tests fail)
+M3 issuer-identity binding removed (dag.rs): KILLED (4 tests fail)
+M4 leaf expiry check removed (engine.rs): KILLED (5 tests fail)
+M5 leaf epoch check removed (engine.rs): KILLED (8 tests fail)
+M6 rights sufficiency removed (engine.rs): KILLED (11 tests fail)
+M7 chain-node epoch AT-3.1 removed (dag.rs): KILLED (2 tests fail)
+Note: a first run of this script reported all SURVIVED because the FAILED counter used a `$` anchor that does not match CRLF lines; it was fixed and re-run. The table above is the corrected run.

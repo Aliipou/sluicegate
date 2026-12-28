@@ -1,0 +1,37 @@
+TLC2 Version 2026.11.15.002146 (rev: bc1b506)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 82 and seed 6842853014846068719 with 2 workers on 4 cores with 2048MB heap and 64MB offheap memory [pid: 20996] (Windows 10 10.0 amd64, Microsoft 17.0.10 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file C:\Users\admin\sluicegate\formal\MC_AuthGateV3.tla
+Parsing file C:\Users\admin\sluicegate\formal\AuthGateV3.tla
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\_TLCTrace.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\Naturals.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\FiniteSets.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\Sequences.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\TLC.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\TLCExt.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Parsing file C:\Users\admin\AppData\Local\Temp\tlc-11126732819330742469\Integers.tla (jar:file:/C:/Users/admin/tla-tools/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module AuthGateV3
+Semantic processing of module Integers
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module MC_AuthGateV3
+Linting of module AuthGateV3
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module MC_AuthGateV3
+Starting... (2026-11-29 19:29:18)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-29 19:29:18.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-11
+77257 states generated, 4227 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 13 and the 95th percentile is 4).
+Finished in 03s at (2026-11-29 19:29:20)

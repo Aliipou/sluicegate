@@ -1,0 +1,60 @@
+    Updating crates.io index
+     Locking 55 packages to latest compatible versions
+      Adding ed25519-dalek v2.2.0 (available: v3.0.0)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding rand_core v0.6.4 (available: v0.10.1)
+      Adding sha2 v0.10.9 (available: v0.11.2)
+ Downloading crates ...
+  Downloaded zeroize_derive v1.5.0
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling version_check v0.9.5
+   Compiling typenum v1.20.1
+   Compiling generic-array v0.14.7
+   Compiling semver v1.0.28
+   Compiling cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling rustc_version v0.4.1
+   Compiling curve25519-dalek v4.1.3
+   Compiling cpufeatures v0.2.17
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling syn v2.0.119
+   Compiling digest v0.10.7
+   Compiling zmij v1.0.23
+   Compiling syn v3.0.10
+   Compiling getrandom v0.2.17
+   Compiling serde v1.0.229
+   Compiling subtle v2.6.1
+   Compiling serde_json v1.0.154
+   Compiling signature v2.2.0
+   Compiling ed25519 v2.2.3
+   Compiling rand_core v0.6.4
+   Compiling sha2 v0.10.9
+   Compiling serde_derive v1.0.229
+   Compiling memchr v2.8.3
+   Compiling itoa v1.0.19
+   Compiling hex v0.4.3
+   Compiling zeroize_derive v1.5.0
+   Compiling curve25519-dalek-derive v0.1.1
+   Compiling zeroize v1.9.2
+   Compiling ed25519-dalek v2.2.0
+   Compiling authgate-kernel v0.1.0 (C:\Users\admin\sluicegate\authgate-kernel)
+   Compiling sg-adv v0.0.0 (C:\Users\admin\AppData\Local\Temp\claude\838757565bfd39b2\aae90946-e8c4-405f-b83d-4614c7a357fc\scratchpad\sg-adv)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 36.06s
+     Running tests\adv.rs (C:\Users\admin\sg-review-target\debug\deps\adv-676a108ffc871d3e.exe)
+
+running 5 tests
+test adv1_revoked_capability_still_permits_when_caller_omits_the_revocation ... ADV-1 decision: Permit
+ok
+test adv2_revocation_dodged_by_relabelling_the_unsigned_proof_hash ... ADV-2 decision: Permit
+ok
+test adv3_expired_intermediate_still_permits ... ADV-3 decision: Permit
+ok
+test adv4_delegation_without_the_delegate_right_still_permits ... ADV-4 decision: Permit
+ok
+test t0_control_valid_permit_and_revocation_denies ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
