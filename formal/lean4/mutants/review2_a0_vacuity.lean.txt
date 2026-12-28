@@ -1,0 +1,14 @@
+namespace FreedomKernel.A0FiniteModel
+theorem two_distinct_persons_r2 : ∃ a b : Ent, bookModel.Person a ∧ bookModel.Person b ∧ a ≠ b ∧ ¬ bookModel.Owns a b ∧ ¬ bookModel.Owns b a :=
+  ⟨Ent.human, Ent.human2, rfl, rfl, by decide, by simp [bookModel, owns], by simp [bookModel, owns]⟩
+#print axioms two_distinct_persons_r2
+#print axioms book_axioms_consistent
+#print axioms no_human_owns_human_exercised
+#print axioms nonvacuous_owns
+#print axioms nonvacuous_delegation
+#print axioms core_model_does_not_force_a0
+#print axioms no_human_owns_human_from_a0
+#print axioms core_consistent_without_a0
+#print axioms allEnt_complete
+#print axioms final_not_trivial
+end FreedomKernel.A0FiniteModel

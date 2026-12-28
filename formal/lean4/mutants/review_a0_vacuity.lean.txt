@@ -1,0 +1,4 @@
+namespace FreedomKernel.A0FiniteModel
+theorem two_distinct_persons : ∃ a b : Ent, twoModel.Person a ∧ twoModel.Person b ∧ a ≠ b :=
+  ⟨Ent.human, Ent.machine, rfl, by simp [twoModel, person], by decide⟩
+end FreedomKernel.A0FiniteModel
