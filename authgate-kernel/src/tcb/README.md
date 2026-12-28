@@ -8,7 +8,10 @@ The `tcb/` module is the entire security kernel. Everything outside it is untrus
 
 ```rust
 // The only way to call the kernel from outside this crate:
-let gate = CallGate::new(root_key);
+// min_epoch and revocations live in host-owned TrustedState (protocol v2, see docs/PROTOCOL_V2.md);
+// they are never read from the adapter-built action.
+let mut gate = CallGate::new(root_key, TrustedState::new(min_epoch));
+gate.revoke(root_signed_revocation)?; // rejected unless v2 and signed by root_key
 let decision = gate.execute(&action, now);
 ```
 

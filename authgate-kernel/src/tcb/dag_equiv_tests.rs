@@ -29,6 +29,7 @@ fn rehash(p: &mut CapabilityProof) {
 
 fn make_root_proof(sk: &SigningKey, subject_id: [u8; 32], resource_hash: [u8; 32], rights: u64, expiry: u64, epoch: u64) -> CapabilityProof {
     sign_and_hash(sk, CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
         proof_hash: [0u8; 32], subject_id, resource_hash, rights, expiry, epoch,
         issuer: IssuerRef::Root, signature: [0u8; 64], issuer_pubkey: sk.verifying_key().to_bytes(),
     })
@@ -37,6 +38,7 @@ fn make_root_proof(sk: &SigningKey, subject_id: [u8; 32], resource_hash: [u8; 32
 #[allow(clippy::too_many_arguments)]
 fn make_delegated_proof(sk: &SigningKey, parent: &CapabilityProof, subject_id: [u8; 32], resource_hash: [u8; 32], rights: u64, expiry: u64, epoch: u64) -> CapabilityProof {
     sign_and_hash(sk, CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
         proof_hash: [0u8; 32], subject_id, resource_hash, rights, expiry, epoch,
         issuer: IssuerRef::Delegated { parent_hash: parent.proof_hash }, signature: [0u8; 64],
         issuer_pubkey: sk.verifying_key().to_bytes(),

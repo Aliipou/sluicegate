@@ -29,7 +29,7 @@
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::tcb::types::{Bytes16, Bytes32, Bytes64, Rights};
+use crate::tcb::types::{preamble, Bytes16, Bytes32, Bytes64, Rights, TAG_CNS_HASH, TAG_CNS_ID, TAG_CNS_SIGN};
 
 /// A signed consent grant from `grantor` to `grantee` over a resource.
 ///
@@ -38,6 +38,8 @@ use crate::tcb::types::{Bytes16, Bytes32, Bytes64, Rights};
 /// the grantor's key over `signing_message()`.
 #[derive(Debug, Clone)]
 pub struct ConsentRecord {
+    /// Protocol version (`types::PROTOCOL_VERSION`); signed and hashed.
+    pub version: u8,
     /// Identity hash of the consenting party: SHA-256(grantor_pubkey).
     pub grantor: Bytes32,
     /// Identity hash of the principal the consent is granted to.
@@ -66,7 +68,7 @@ impl ConsentRecord {
     /// Canonical bytes over which `signature` is computed.
     /// Field order is fixed — any change is a protocol version bump.
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = Vec::with_capacity(160);
+        let mut msg = preamble(self.version, TAG_CNS_SIGN);
         msg.extend_from_slice(&self.grantor);
         msg.extend_from_slice(&self.grantee);
         msg.extend_from_slice(&self.resource_hash);
@@ -81,7 +83,7 @@ impl ConsentRecord {
 
     /// Canonical bytes for inclusion in `CanonicalAction::compute_hash()`.
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(224);
+        let mut b = preamble(self.version, TAG_CNS_HASH);
         b.extend_from_slice(&self.grantor);
         b.extend_from_slice(&self.grantee);
         b.extend_from_slice(&self.resource_hash);
@@ -96,9 +98,10 @@ impl ConsentRecord {
     }
 
     /// Recompute the stable consent identifier from the record's fields.
-    /// SHA-256(grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
+    /// SHA-256(version ‖ TAG_CNS_ID ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
     pub fn compute_consent_id(&self) -> Bytes32 {
         let mut h = Sha256::new();
+        h.update(preamble(self.version, TAG_CNS_ID));
         h.update(self.grantor);
         h.update(self.grantee);
         h.update(self.resource_hash);
@@ -173,6 +176,7 @@ mod tests {
         rights: Rights,
     ) -> CapabilityProof {
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -200,6 +204,7 @@ mod tests {
         let grantor_pubkey = grantor_sk.verifying_key().to_bytes();
         let grantor: Bytes32 = Sha256::digest(grantor_pubkey).into();
         let mut c = ConsentRecord {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             grantor,
             grantee,
             resource_hash,
@@ -216,6 +221,25 @@ mod tests {
         c
     }
 
+    /// v2 (D2): revocations are host state, not action fields. `Sealed` keeps these v1-era tests' call shape: it derefs to
+    /// the action and carries the host `TrustedState` (min epoch 1, the revocations the test passes, installed unchecked so
+    /// the engine's own signature filter is still what rejects forged ones).
+    struct Sealed {
+        action: CanonicalAction,
+        ts: crate::tcb::call_gate::TrustedState,
+    }
+    impl std::ops::Deref for Sealed {
+        type Target = CanonicalAction;
+        fn deref(&self) -> &CanonicalAction {
+            &self.action
+        }
+    }
+    impl std::ops::DerefMut for Sealed {
+        fn deref_mut(&mut self) -> &mut CanonicalAction {
+            &mut self.action
+        }
+    }
+
     fn seal_action(
         actor_id: Bytes32,
         resource_hash: Bytes32,
@@ -224,26 +248,26 @@ mod tests {
         requires_consent: bool,
         consent_proofs: Vec<ConsentRecord>,
         revocation_proofs: Vec<RevocationProof>,
-    ) -> CanonicalAction {
+    ) -> Sealed {
         let mut a = CanonicalAction {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             actor_id,
             resource_hash,
             required_rights,
             capability_proofs: caps,
-            revocation_proofs,
             nonce: [0x77u8; 16],
             timestamp: NOW,
-            min_epoch: 1,
             requires_consent,
             consent_proofs,
             binding_hash: [0u8; 32],
         };
         a.binding_hash = a.compute_hash();
-        a
+        Sealed { action: a, ts: crate::tcb::call_gate::TrustedState::with_revocations_unchecked(1, revocation_proofs) }
     }
 
     fn make_revocation(root_sk: &SigningKey, target: Bytes32) -> RevocationProof {
         let mut rev = RevocationProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             target_proof_hash: target,
             revoked_at: NOW - 1,
             signature: [0u8; 64],
@@ -260,7 +284,7 @@ mod tests {
         let root_sk = SigningKey::generate(&mut OsRng);
         let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], false, vec![], vec![]);
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
     #[test]
@@ -270,7 +294,7 @@ mod tests {
         let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
     #[test]
@@ -279,7 +303,7 @@ mod tests {
         let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![], vec![]);
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -293,7 +317,7 @@ mod tests {
         let consent = build_consent(&grantor_sk, [9u8; 32], RESOURCE, RIGHT_READ, 0, true);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -306,7 +330,7 @@ mod tests {
         let consent = build_consent(&grantor_sk, ACTOR, [8u8; 32], RIGHT_READ, 0, true);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -319,7 +343,7 @@ mod tests {
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, NOW - 1, true);
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -346,7 +370,7 @@ mod tests {
             ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, vec![cap], true, vec![consent], vec![],
         );
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -362,7 +386,7 @@ mod tests {
         // signature check itself must catch this.
         let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -400,7 +424,7 @@ mod tests {
             ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![rev],
         );
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
         ));
     }
@@ -415,7 +439,7 @@ mod tests {
         let action = seal_action(
             ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![rev],
         );
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
     #[test]
@@ -426,6 +450,7 @@ mod tests {
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
         // Revocation NOT signed by root — must be ignored.
         let fake_rev = RevocationProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             target_proof_hash: consent.consent_id,
             revoked_at: NOW - 1,
             signature: [0u8; 64],
@@ -433,7 +458,7 @@ mod tests {
         let action = seal_action(
             ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![fake_rev],
         );
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
     #[test]
@@ -446,7 +471,7 @@ mod tests {
         let action = seal_action(
             ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![expired, valid], vec![],
         );
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
     #[test]
@@ -459,7 +484,7 @@ mod tests {
         // Strip the consent after sealing — binding hash must catch it.
         action.consent_proofs.clear();
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -472,7 +497,7 @@ mod tests {
         // Adversary flips the flag off after sealing to dodge the consent gate.
         action.requires_consent = false;
         assert!(matches!(
-            verify(&action, &root_sk.verifying_key(), NOW),
+            verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }

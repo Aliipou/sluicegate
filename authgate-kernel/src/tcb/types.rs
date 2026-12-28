@@ -13,6 +13,30 @@ pub type Bytes16 = [u8; 16];
 pub type Bytes32 = [u8; 32];
 pub type Bytes64 = [u8; 64];
 
+/// Protocol version 2 (owner decision D2, 2026-12-25; migration: docs/PROTOCOL_V2.md). Every capability proof,
+/// revocation, consent and action carries it, and it is the first byte of every signed message and hash preimage.
+/// Anything with another version is denied with `DENY_VERSION` before any other check.
+pub const PROTOCOL_VERSION: u8 = 2;
+pub const DENY_VERSION: &str = "unsupported protocol version (v2 required; see docs/PROTOCOL_V2.md)";
+/// Domain-separation tags (v2): one per signed message / hash preimage type. Fixed 16 bytes and pairwise distinct,
+/// so the bytes of one message type can never be read as another's (no signature or hash reuse across types).
+pub const TAG_CAP_SIGN: &[u8; 16] = b"SG2/cap.signing.";
+pub const TAG_CAP_HASH: &[u8; 16] = b"SG2/cap.content.";
+pub const TAG_REV_SIGN: &[u8; 16] = b"SG2/rev.signing.";
+pub const TAG_REV_HASH: &[u8; 16] = b"SG2/rev.content.";
+pub const TAG_CNS_SIGN: &[u8; 16] = b"SG2/cns.signing.";
+pub const TAG_CNS_HASH: &[u8; 16] = b"SG2/cns.content.";
+pub const TAG_CNS_ID: &[u8; 16] = b"SG2/cns.idhash..";
+pub const TAG_ACTION: &[u8; 16] = b"SG2/act.binding.";
+
+/// `version ‖ tag`: the start of every v2 signed message and hash preimage.
+pub fn preamble(version: u8, tag: &[u8; 16]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(160);
+    b.push(version);
+    b.extend_from_slice(tag);
+    b
+}
+
 /// Rights bitmask. Extend by adding constants — do not reuse bit positions.
 pub type Rights = u64;
 pub const RIGHT_READ: Rights           = 1 << 0;
@@ -42,6 +66,8 @@ pub enum IssuerRef {
 /// authority must itself be traceable back to the root (via its own proof node).
 #[derive(Debug, Clone)]
 pub struct CapabilityProof {
+    /// Protocol version (`PROTOCOL_VERSION`); signed and hashed.
+    pub version: u8,
     /// SHA-256 of `signing_message()`. Used as this node's identifier.
     pub proof_hash: Bytes32,
     /// The principal this capability was issued to (actor's identity hash).
@@ -64,10 +90,10 @@ pub struct CapabilityProof {
 }
 
 impl CapabilityProof {
-    /// Canonical bytes over which `signature` is computed.
+    /// Canonical bytes over which `signature` is computed: `version ‖ TAG_CAP_SIGN ‖ fields`.
     /// Field order is fixed — any change is a protocol version bump.
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = Vec::with_capacity(128);
+        let mut msg = preamble(self.version, TAG_CAP_SIGN);
         msg.extend_from_slice(&self.subject_id);
         msg.extend_from_slice(&self.resource_hash);
         msg.extend_from_slice(&self.rights.to_be_bytes());
@@ -84,15 +110,23 @@ impl CapabilityProof {
         msg
     }
 
-    /// Canonical bytes for inclusion in `CanonicalAction::compute_hash()`.
+    /// Canonical bytes for `CanonicalAction::compute_hash()` and the content hash (`dag::content_hash`):
+    /// `version ‖ TAG_CAP_HASH ‖ fields`. v2: the issuer (Root / Delegated{parent_hash}) is covered (SER-1, MB-F3).
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(196);
+        let mut b = preamble(self.version, TAG_CAP_HASH);
         b.extend_from_slice(&self.proof_hash);
         b.extend_from_slice(&self.subject_id);
         b.extend_from_slice(&self.resource_hash);
         b.extend_from_slice(&self.rights.to_be_bytes());
         b.extend_from_slice(&self.expiry.to_be_bytes());
         b.extend_from_slice(&self.epoch.to_be_bytes());
+        match &self.issuer {
+            IssuerRef::Root => b.push(0x00),
+            IssuerRef::Delegated { parent_hash } => {
+                b.push(0x01);
+                b.extend_from_slice(parent_hash);
+            }
+        }
         b.extend_from_slice(&self.signature);
         b.extend_from_slice(&self.issuer_pubkey);
         b
@@ -102,21 +136,24 @@ impl CapabilityProof {
 /// A root-signed revocation notice for a single capability proof.
 ///
 /// Revocation proofs are a secondary, emergency mechanism.
-/// Primary revocation is epoch advancement — advancing `min_epoch` in the
-/// verify call invalidates all proofs from prior epochs without any revocation list.
+/// Primary revocation is epoch advancement — raising the host's `TrustedState` min epoch
+/// invalidates all proofs from prior epochs without any revocation list.
+/// v2: revocations reach the kernel only through the host's `TrustedState` (call_gate.rs), never the action.
 #[derive(Debug, Clone)]
 pub struct RevocationProof {
+    /// Protocol version (`PROTOCOL_VERSION`); signed.
+    pub version: u8,
     /// Proof hash of the capability being revoked.
     pub target_proof_hash: Bytes32,
     /// Unix seconds when this revocation was issued.
     pub revoked_at: u64,
-    /// ed25519 signature by root key over `[target_proof_hash || revoked_at(be)]`.
+    /// ed25519 signature by root key over `signing_message()` = `version ‖ TAG_REV_SIGN ‖ target ‖ revoked_at(be)`.
     pub signature: Bytes64,
 }
 
 impl RevocationProof {
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = Vec::with_capacity(104);
+        let mut b = preamble(self.version, TAG_REV_HASH);
         b.extend_from_slice(&self.target_proof_hash);
         b.extend_from_slice(&self.revoked_at.to_be_bytes());
         b.extend_from_slice(&self.signature);
@@ -124,7 +161,7 @@ impl RevocationProof {
     }
 
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = Vec::with_capacity(40);
+        let mut msg = preamble(self.version, TAG_REV_SIGN);
         msg.extend_from_slice(&self.target_proof_hash);
         msg.extend_from_slice(&self.revoked_at.to_be_bytes());
         msg
@@ -140,6 +177,8 @@ impl RevocationProof {
 /// This is the Canonicalization Gate (Layer 1 of the non-exploitable boundary).
 #[derive(Debug, Clone)]
 pub struct CanonicalAction {
+    /// Protocol version (`PROTOCOL_VERSION`); hashed into `binding_hash`.
+    pub version: u8,
     /// Identity hash of the actor requesting the action.
     pub actor_id: Bytes32,
     /// SHA-256 of the canonical resource descriptor.
@@ -148,16 +187,12 @@ pub struct CanonicalAction {
     pub required_rights: Rights,
     /// Capability proofs bundled with this request.
     pub capability_proofs: Vec<CapabilityProof>,
-    /// Revocation notices (secondary mechanism; see RevocationProof docs).
-    pub revocation_proofs: Vec<RevocationProof>,
     /// Random nonce — prevents replay of a prior Permit result.
     pub nonce: Bytes16,
     /// Unix seconds when this action request was constructed.
     pub timestamp: u64,
-    /// Minimum epoch required for capability proofs in this request.
-    /// Caller sets this to the current epoch known to them.
-    /// Proofs with `epoch < min_epoch` are rejected.
-    pub min_epoch: u64,
+    // v2 (MB-F1): no `min_epoch` and no `revocation_proofs` here. The adapter builds and seals this struct with an
+    // unkeyed hash, so it could choose both; they come from the host's `TrustedState` (call_gate.rs) instead.
     /// Whether this action requires consent from an affected party.
     /// Set by the UNTRUSTED adapter (same trust assumption as
     /// `required_rights`); the binding hash makes it tamper-evident
@@ -175,19 +210,15 @@ impl CanonicalAction {
     /// Length-prefixes on lists prevent extension attacks.
     pub fn compute_hash(&self) -> Bytes32 {
         let mut h = Sha256::new();
+        h.update(preamble(self.version, TAG_ACTION));
         h.update(self.actor_id);
         h.update(self.resource_hash);
         h.update(self.required_rights.to_be_bytes());
         h.update(self.nonce);
         h.update(self.timestamp.to_be_bytes());
-        h.update(self.min_epoch.to_be_bytes());
         h.update((self.capability_proofs.len() as u32).to_be_bytes());
         for cap in &self.capability_proofs {
             h.update(cap.to_canonical_bytes());
-        }
-        h.update((self.revocation_proofs.len() as u32).to_be_bytes());
-        for rev in &self.revocation_proofs {
-            h.update(rev.to_canonical_bytes());
         }
         h.update([self.requires_consent as u8]);
         h.update((self.consent_proofs.len() as u32).to_be_bytes());
