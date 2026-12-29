@@ -142,3 +142,55 @@ pub fn pubkey_hex() -> String {
 pub fn key_id() -> String {
     keypair().key_id.clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::hazmat::{raw_sign, ExpandedSecretKey};
+    use sha2::{Digest, Sha512};
+
+    const NONCE: [u8; 16] = [7u8; 16];
+
+    fn payload() -> Vec<u8> {
+        canonical_bytes("act-1", true, &[], 42, &NONCE)
+    }
+
+    fn check(sig: &[u8; 64]) -> Result<bool, String> {
+        verify_signature("act-1", true, &[], 42, &hex::encode(NONCE), &hex::encode(sig))
+    }
+
+    #[test]
+    fn sg10_deterministic_signature_is_accepted() {
+        let sig = keypair().signing_key.sign(&payload()).to_bytes();
+        assert_eq!(check(&sig), Ok(true));
+    }
+
+    /// SG-10: a valid Ed25519 signature by the kernel key that is not byte-identical to the
+    /// deterministic one (different nonce r) must be accepted: validity comes from
+    /// verification under the public key, not from re-signing and comparing bytes.
+    #[test]
+    fn sg10_valid_signature_with_other_nonce_is_accepted() {
+        let kp = keypair();
+        let mut expanded = [0u8; 64];
+        expanded.copy_from_slice(&Sha512::digest(kp.signing_key.to_bytes()));
+        let mut esk = ExpandedSecretKey::from_bytes(&expanded);
+        esk.hash_prefix[0] ^= 0x01;
+        let sig = raw_sign::<Sha512>(&esk, &payload(), &kp.verifying_key);
+        assert!(kp.verifying_key.verify_strict(&payload(), &sig).is_ok());
+        assert_ne!(sig.to_bytes(), kp.signing_key.sign(&payload()).to_bytes());
+        assert_eq!(check(&sig.to_bytes()), Ok(true));
+    }
+
+    #[test]
+    fn sg10_tampered_signature_is_rejected() {
+        let mut sig = keypair().signing_key.sign(&payload()).to_bytes();
+        sig[0] ^= 0x01;
+        assert_eq!(check(&sig), Ok(false));
+    }
+
+    #[test]
+    fn sg10_signature_over_other_payload_is_rejected() {
+        let sig = keypair().signing_key.sign(&canonical_bytes("act-1", false, &[], 42, &NONCE)).to_bytes();
+        assert_eq!(check(&sig), Ok(false));
+    }
+}

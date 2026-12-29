@@ -476,4 +476,20 @@ mod tests {
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
+
+    /// SG-8 (D-23): a consent "signed" by a small-order grantor key with (R = identity, S = 0)
+    /// validates under cofactorless `verify` for any message; `verify_strict` rejects it.
+    #[test]
+    fn sg8_consent_from_small_order_grantor_key_is_rejected() {
+        let mut weak = [0u8; 32];
+        weak[0] = 1;
+        let mut sig = [0u8; 64];
+        sig[0] = 1;
+        let mut c = build_consent(&SigningKey::generate(&mut OsRng), [1u8; 32], [2u8; 32], RIGHT_READ, 0, true);
+        c.grantor_pubkey = weak;
+        c.grantor = Sha256::digest(weak).into();
+        c.consent_id = c.compute_consent_id();
+        c.signature = sig;
+        assert_eq!(verify_consent(&c, [1u8; 32], [2u8; 32], RIGHT_READ, NOW), Err("consent signature invalid"));
+    }
 }

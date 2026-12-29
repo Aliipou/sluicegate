@@ -394,4 +394,15 @@ mod tests {
         assert_eq!(verify(&a1, &root_vk, 1000), Decision::Permit);
         assert_eq!(verify(&a2, &root_vk, 1000), Decision::Permit);
     }
+
+    /// SG-8 (D-23): strict verification of revocation signatures (small-order root key rejected).
+    #[test]
+    fn sg8_revocation_under_small_order_root_key_is_rejected() {
+        let mut weak = [0u8; 32];
+        weak[0] = 1;
+        let mut signature = [0u8; 64];
+        signature[0] = 1;
+        let rev = RevocationProof { target_proof_hash: [9u8; 32], revoked_at: 1, signature };
+        assert!(!verify_revocation_sig(&rev, &VerifyingKey::from_bytes(&weak).unwrap()));
+    }
 }

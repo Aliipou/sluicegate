@@ -465,3 +465,68 @@ fn leaf_does_not_need_the_delegate_right_itself() {
     assert_eq!(child.rights & RIGHT_DELEGATE, 0);
     assert!(validate_chain(&child, &[parent, child.clone()], &vk, MIN_EPOCH, NOW).is_ok());
 }
+
+// ── SG-8 (D-23): strict Ed25519 at every chain signature ─────────────────────
+// Under cofactorless `verify`, the identity point is a public key for which the
+// signature (R = identity, S = 0) validates on ANY message. `verify_strict`
+// rejects small-order keys and R. These tests fail on the non-strict code.
+
+/// Encoding of the identity point (order 1): a small-order public key.
+fn small_order_key_bytes() -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[0] = 1;
+    b
+}
+
+/// (R = identity, S = 0): valid for every message under the identity key with `verify`.
+fn small_order_sig() -> [u8; 64] {
+    let mut s = [0u8; 64];
+    s[0] = 1;
+    s
+}
+
+#[test]
+fn sg8_root_grant_under_small_order_root_key_is_rejected() {
+    let any_sk = SigningKey::generate(&mut OsRng);
+    let mut p = make_root_proof(&any_sk, [1u8; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
+    p.issuer_pubkey = small_order_key_bytes();
+    p.signature = small_order_sig();
+    p.proof_hash = content_hash(&p);
+    let weak_root = VerifyingKey::from_bytes(&small_order_key_bytes()).unwrap();
+    assert_eq!(
+        validate_chain(&p, std::slice::from_ref(&p), &weak_root, MIN_EPOCH, NOW),
+        Err("root signature verification failed")
+    );
+}
+
+#[test]
+fn sg8_forged_delegation_from_small_order_subject_key_is_rejected() {
+    // The root (honestly) granted READ|DELEGATE to the subject whose key is the
+    // identity point. Anyone can "sign" for that key under non-strict verify, so
+    // anyone could mint delegations from it.
+    let root_sk = SigningKey::generate(&mut OsRng);
+    let weak_subject: [u8; 32] = Sha256::digest(small_order_key_bytes()).into();
+    let parent = make_root_proof(&root_sk, weak_subject, RESOURCE, RIGHT_READ | RIGHT_DELEGATE, u64::MAX, 1);
+    let attacker = SigningKey::generate(&mut OsRng);
+    let mut leaf = make_delegated_proof(&attacker, &parent, subject_id_of(&attacker), RESOURCE, RIGHT_READ, u64::MAX, 1);
+    leaf.issuer_pubkey = small_order_key_bytes();
+    leaf.signature = small_order_sig();
+    leaf.proof_hash = content_hash(&leaf);
+    assert_eq!(
+        validate_chain(&leaf, &[parent, leaf.clone()], &root_sk.verifying_key(), MIN_EPOCH, NOW),
+        Err("intermediate signature verification failed")
+    );
+}
+
+#[test]
+fn sg8_honest_chain_still_validates_under_strict_verify() {
+    let root_sk = SigningKey::generate(&mut OsRng);
+    let mid = SigningKey::generate(&mut OsRng);
+    let leaf_sk = SigningKey::generate(&mut OsRng);
+    let parent = make_root_proof(&root_sk, subject_id_of(&mid), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, u64::MAX, 1);
+    let leaf = make_delegated_proof(&mid, &parent, subject_id_of(&leaf_sk), RESOURCE, RIGHT_READ, u64::MAX, 1);
+    assert_eq!(
+        validate_chain(&leaf, &[parent, leaf.clone()], &root_sk.verifying_key(), MIN_EPOCH, NOW),
+        Ok(())
+    );
+}
