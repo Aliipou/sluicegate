@@ -170,6 +170,9 @@ jobs:
             -D clippy::indexing_slicing \
             -D clippy::panic
 
+      - name: Embedded feature keeps expiry (D-26)
+        run: cargo test --locked --lib --no-default-features --features embedded -- embedded_clock
+
       - name: Build (locked)
         run: cargo build --release --locked
 

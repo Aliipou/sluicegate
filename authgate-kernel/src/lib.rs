@@ -3,6 +3,8 @@
 // Test code is permitted to panic/unwrap/index; the zero-panic policy applies to
 // the library (non-test) build, which CI enforces via `cargo clippy --all-targets`.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]
+#[cfg(feature = "embedded")]
+extern crate alloc;
 pub mod authority_graph;
 /// Mahdavi Compass — post-hoc scorer; annotates, never denies (NOT in TCB).
 pub mod compass;
@@ -25,6 +27,8 @@ pub mod session_clock;
 pub mod capability;
 mod crypto;
 pub mod engine;
+#[cfg(all(test, feature = "embedded"))]
+mod engine_embedded_tests;
 /// Python-facing "v1" entity model (pyo3 classes). Not used by the TCB or
 /// the wasm build — see the `python` feature.
 #[cfg(feature = "python")]
