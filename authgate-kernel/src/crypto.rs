@@ -3,7 +3,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey, Signature};
 use rand_core::{OsRng, RngCore};
-use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 /// Versioned key pair — key_id lets auditors identify which key signed a result.
@@ -118,12 +117,11 @@ pub fn verify_signature(
         .as_slice()
         .try_into()
         .map_err(|_| "signature slice error".to_string())?;
-    // Verify using the library, then confirm result with constant-time comparison.
+    // SG-10 (D-23): the verdict IS the strict Ed25519 verification result under the
+    // kernel's public key. (Before, this re-signed with the private key, compared the
+    // bytes and discarded the `verify_strict` result.)
     let sig = Signature::from_bytes(&sig_arr);
-    let expected = kp.signing_key.sign(&payload);
-    let valid = expected.to_bytes().ct_eq(&sig_arr).into();
-    let _ = kp.verifying_key.verify_strict(&payload, &sig);
-    Ok(valid)
+    Ok(kp.verifying_key.verify_strict(&payload, &sig).is_ok())
 }
 
 /// Legacy sign function (signs raw bytes) — kept for backward compat.

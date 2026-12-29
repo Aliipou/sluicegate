@@ -14,7 +14,7 @@
 //!   - Actor-filtered Layer 2: only caps with subject_id == actor_id are validated as grants.
 //!     Intermediate delegation nodes (subject_id == delegator) serve chain traversal only.
 
-use ed25519_dalek::{Signature, VerifyingKey, Verifier};
+use ed25519_dalek::{Signature, VerifyingKey};
 use crate::tcb::consent::verify_consent;
 use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof};
 use crate::tcb::dag::{content_hash, validate_chain};
@@ -132,7 +132,7 @@ fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key:
 
 fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
     let sig = Signature::from_bytes(&rev.signature);
-    root_key.verify(&rev.signing_message(), &sig).is_ok()
+    root_key.verify_strict(&rev.signing_message(), &sig).is_ok()
 }
 
 #[cfg(test)]

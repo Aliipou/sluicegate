@@ -26,7 +26,7 @@
 //! An adapter that never sets `requires_consent` simply does not buy this
 //! protection — same as an adapter that under-states `required_rights`.
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::tcb::types::{Bytes16, Bytes32, Bytes64, Rights};
@@ -151,7 +151,7 @@ pub(crate) fn verify_consent(
     let vk = VerifyingKey::from_bytes(&c.grantor_pubkey)
         .map_err(|_| "consent signature invalid")?;
     let sig = Signature::from_bytes(&c.signature);
-    vk.verify(&c.signing_message(), &sig)
+    vk.verify_strict(&c.signing_message(), &sig)
         .map_err(|_| "consent signature invalid")?;
     Ok(())
 }

@@ -16,7 +16,7 @@
 //! AT-5.1 relies on. All capability issuers must have their pubkey enrolled
 //! as SHA-256(pubkey) = subject_id in the granting proof.
 
-use ed25519_dalek::{Signature, VerifyingKey, Verifier};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use crate::tcb::types::{CapabilityProof, IssuerRef, RIGHT_DELEGATE};
 
@@ -95,7 +95,7 @@ pub fn validate_chain(
         match &current.issuer {
             IssuerRef::Root => {
                 root_key
-                    .verify(&msg, &sig)
+                    .verify_strict(&msg, &sig)
                     .map_err(|_| "root signature verification failed")?;
                 return Ok(());
             }
@@ -104,7 +104,7 @@ pub fn validate_chain(
                 let issuer_key = VerifyingKey::from_bytes(&current.issuer_pubkey)
                     .map_err(|_| "malformed issuer pubkey in proof")?;
                 issuer_key
-                    .verify(&msg, &sig)
+                    .verify_strict(&msg, &sig)
                     .map_err(|_| "intermediate signature verification failed")?;
 
                 // The parent is the first bundle proof whose STORED id matches AND whose content really
