@@ -30,6 +30,8 @@ pub mod engine;
 #[cfg(feature = "python")]
 pub mod entities;
 pub mod ffi;
+#[cfg(test)]
+mod binding_guard_tests;
 pub mod goal_tree;
 #[cfg(kani)]
 mod kani_proofs;

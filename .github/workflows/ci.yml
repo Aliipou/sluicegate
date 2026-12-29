@@ -170,6 +170,10 @@ jobs:
             -D clippy::indexing_slicing \
             -D clippy::panic
 
+      - name: Binding tests (D-20/D-25) — bindings run CallGate; C symbols match header
+        # --no-default-features: no pyo3 extension-module, so the test binary links on Linux.
+        run: cargo test --locked --lib --no-default-features -- binding_guard gate_wire
+
       - name: Build (locked)
         run: cargo build --release --locked
 
