@@ -19,7 +19,7 @@ use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
 use crate::tcb::consent::ConsentRecord;
 use crate::tcb::call_gate::TrustedState;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, SIG_ALG_ED25519};
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, RIGHT_CONSENT_GRANT, SIG_ALG_ED25519};
 use crate::tcb::dag::{content_hash, validate_chain};
 
 // ── Verus (status/VERUS_ENGINE.md) ─────────────────────────────────────────────────────────────────────────────
@@ -166,7 +166,7 @@ pub(crate) fn verify_with(
     // actor/resource/rights at this time AND not revoked. A root-signed
     // revocation targeting a consent's `consent_id` revokes it — but only if
     // the grantor marked the consent revocable.
-    if action.requires_consent && !has_valid_consent(action, root_key, revs, now) {
+    if action.requires_consent && !has_valid_consent(action, root_key, min_epoch, revs, now) {
         return Decision::Deny { reason: "consent required but absent, invalid, or revoked" };
     }
 
@@ -227,26 +227,72 @@ fn targets_a_cap(caps: &[CapabilityProof], rev: &RevocationProof) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures
         r == exists|k: int| 0 <= k < action.consent_proofs@.len()
-            && consent_valid(#[trigger] action.consent_proofs@[k], *action, *root_key, revs@, now),
+            && consent_valid(#[trigger] action.consent_proofs@[k], *action, *root_key, min_epoch, revs@, now),
 ))]
 // Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
 #[allow(clippy::indexing_slicing)]
-fn has_valid_consent(action: &CanonicalAction, root_key: &VerifyingKey, revs: &[RevocationProof], now: u64) -> bool {
+fn has_valid_consent(action: &CanonicalAction, root_key: &VerifyingKey, min_epoch: u64, revs: &[RevocationProof], now: u64) -> bool {
     let mut k = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             k <= action.consent_proofs@.len(),
-            forall|m: int| 0 <= m < k ==> !consent_valid(#[trigger] action.consent_proofs@[m], *action, *root_key, revs@, now),
+            forall|m: int| 0 <= m < k ==> !consent_valid(#[trigger] action.consent_proofs@[m], *action, *root_key, min_epoch, revs@, now),
         decreases action.consent_proofs@.len() - k,
     ))]
     while k < action.consent_proofs.len() {
         let c = &action.consent_proofs[k];
+        // D-29 trust anchor: a self-signed consent proves only that SOME key signed. The grantor must be a principal the
+        // root authorised to grant consent over this resource, and must not be the actor itself.
         if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_ok()
+            && consent_grantor_authorised(c, action, root_key, min_epoch, now)
             && !consent_revoked(c, revs, root_key)
         {
             return true;
         }
         k += 1;
+    }
+    false
+}
+
+/// D-29 (port of 1a9b9ee): the consent's grantor must (a) differ from the actor and (b) be the subject of a proof in
+/// the bundle that chains to the root key (valid, unexpired, in the host's epoch), covers the SAME resource, carries
+/// `RIGHT_CONSENT_GRANT`, and holds every right the consent grants (a grantor cannot consent to more than it holds).
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r == grantor_authorised(*c, action.actor_id, action.capability_proofs@, *root_key, min_epoch, now),
+))]
+// Indexing cannot panic: every index is < len (Verus bounds checks, status/VERUS_ENGINE.md).
+#[allow(clippy::indexing_slicing)]
+fn consent_grantor_authorised(
+    c: &ConsentRecord,
+    action: &CanonicalAction,
+    root_key: &VerifyingKey,
+    min_epoch: u64,
+    now: u64,
+) -> bool {
+    if c.grantor == action.actor_id {
+        return false;
+    }
+    let mut j = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            !(c.grantor =~= action.actor_id),
+            j <= action.capability_proofs@.len(),
+            forall|m: int| 0 <= m < j ==> !grantor_cap_ok(#[trigger] action.capability_proofs@[m], *c,
+                action.capability_proofs@, *root_key, min_epoch, now),
+        decreases action.capability_proofs@.len() - j,
+    ))]
+    while j < action.capability_proofs.len() {
+        let g = &action.capability_proofs[j];
+        if g.subject_id == c.grantor
+            && g.resource_hash == c.resource_hash
+            && (g.rights & RIGHT_CONSENT_GRANT) != 0
+            && (g.rights & c.rights) == c.rights
+            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()
+        {
+            return true;
+        }
+        j += 1;
     }
     false
 }

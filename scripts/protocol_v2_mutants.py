@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Protocol v2 (owner decision D2) planted mutants. Each must make `cargo test --lib` FAIL with at least one failing
+"""Protocol v2 (owner decision D2) planted mutants, on the Verus-shaped engine (engine::verify_with, PR #40). Each must make `cargo test --lib` FAIL with at least one failing
 test (a compile error is NOT a kill). Kills count only if the unmutated tree passed first in the same run.
 
 usage: python3 scripts/protocol_v2_mutants.py [cargo args...]   (run from the repo root; restores every file)
@@ -19,8 +19,8 @@ MUTANTS = [
      "    b.push(version);\n    let _ = tag;\n"),
     # (a) MB-F1: the epoch is taken from adapter-supplied data instead of the host's TrustedState
     ("adapter_min_epoch", "src/tcb/engine.rs",
-     "    let min_epoch = trusted.min_epoch();\n",
-     "    let min_epoch = action.capability_proofs.iter().map(|c| c.epoch).min().unwrap_or(0);\n"),
+     "    verify_with(action, root_key, trusted.min_epoch(), trusted.revocations(), now)\n",
+     "    verify_with(action, root_key, action.capability_proofs.iter().map(|c| c.epoch).min().unwrap_or(0), trusted.revocations(), now)\n"),
     # (b) the issuer is left out of the capability hash (SER-1 / MB-F3)
     ("omit_issuer", "src/tcb/types.rs",
      "        match &self.issuer {\n            IssuerRef::Root => b.push(0x00),\n            IssuerRef::Delegated { parent_hash } => {\n"
@@ -28,12 +28,12 @@ MUTANTS = [
      ""),
     # version: old (v1) objects are no longer refused up front
     ("no_version_check", "src/tcb/engine.rs",
-     "    if action.version != PROTOCOL_VERSION\n",
-     "    if false && action.version != PROTOCOL_VERSION\n"),
+     "    if action.version != PROTOCOL_VERSION || !all_caps_v2(",
+     "    if (false && action.version != PROTOCOL_VERSION) || !all_caps_v2("),
     # D-27: a capability declaring another signature algorithm (the reserved v3 hybrid) is accepted
     ("accept_other_alg", "src/tcb/engine.rs",
-     "action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)",
-     "action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION)"),
+     "        if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {",
+     "        if caps[j].version != PROTOCOL_VERSION {"),
     # D-27: the algorithm id is not part of the signed / hashed bytes
     ("drop_alg_from_signed_bytes", "src/tcb/types.rs",
      "    b.push(sig_alg);\n",
@@ -42,6 +42,25 @@ MUTANTS = [
     ("expiry_inclusive", "src/tcb/engine.rs",
      "        if cap.expiry <= now {\n",
      "        if cap.expiry < now {\n"),
+    # D-29 consent trust anchor (port of 1a9b9ee): each guard of consent_grantor_authorised removed in turn
+    ("consent_no_anchor", "src/tcb/engine.rs",
+     "            && consent_grantor_authorised(c, action, root_key, min_epoch, now)\n",
+     ""),
+    ("consent_self_grant", "src/tcb/engine.rs",
+     "    if c.grantor == action.actor_id {\n        return false;\n    }\n",
+     ""),
+    ("consent_no_grant_right", "src/tcb/engine.rs",
+     "            && (g.rights & RIGHT_CONSENT_GRANT) != 0\n",
+     ""),
+    ("consent_more_than_held", "src/tcb/engine.rs",
+     "            && (g.rights & c.rights) == c.rights\n",
+     ""),
+    ("consent_any_resource", "src/tcb/engine.rs",
+     "            && g.resource_hash == c.resource_hash\n",
+     ""),
+    ("consent_unchained_authority", "src/tcb/engine.rs",
+     "            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()\n",
+     ""),
 ]
 
 

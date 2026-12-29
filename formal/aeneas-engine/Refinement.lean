@@ -7,8 +7,8 @@
 -- Spec (`permits`), in code order: Layer 0 the action, every cap and every consent are version 2; Layer 1 binding; non-empty bundle; Layer 2 every cap issued to the actor passes
 -- resource, expiry, epoch >= the HOST min epoch, validate_chain, rights; some cap is issued to the actor; Layer 3 no
 -- root-signed v2 revocation in the HOST list targets the content hash of a bundled cap; Layer 4 if consent is
--- required, some consent passes verify_consent and is not revoked (a revocable consent is revoked by a root-signed v2
--- revocation naming its consent_id).
+-- required, some consent passes verify_consent, its grantor passes the D-29 anchor (opaque here, verified by Verus) and it
+-- is not revoked (a revocable consent is revoked by a root-signed v2 revocation naming its consent_id).
 --
 -- Crypto is uninterpreted: every boundary function below is `f args := ok (f_pure args)` with `f_pure` an
 -- unconstrained `opaque` (gen_externals.py). validate_chain is one of them: it is refined separately
@@ -88,19 +88,20 @@ def consentRecordOk (c : CR) (actor res : Std.Array Std.U8 32#usize) (req now : 
 def consentRevoked (rk : VK) (revs : List RP) (c : CR) : Bool :=
   c.revocable && revs.any (fun r => decide (r.target_proof_hash = c.consent_id) && revOk r rk)
 
-def hasConsent (a : CA) (rk : VK) (revs : List RP) (now : Std.U64) : Bool :=
+/-- Layer 4. D-29: the grantor anchor `consent_grantor_authorised` is OPAQUE here (its body is verified by Verus). -/
+def hasConsent (a : CA) (rk : VK) (me : Std.U64) (revs : List RP) (now : Std.U64) : Bool :=
   (consL a).any (fun c => consentRecordOk c a.actor_id a.resource_hash a.required_rights now &&
-    !consentRevoked rk revs c)
+    tcb.engine.consent_grantor_authorised_pure c a rk me now && !consentRevoked rk revs c)
 
 /-- What happens after the Layer-2 loop: actor cap present, Layer 3, Layer 4 (revocations: the HOST list). -/
-def tailOk (a : CA) (rk : VK) (revs : List RP) (now : Std.U64) : Bool :=
-  !revoked rk (capsL a) revs && (!a.requires_consent || hasConsent a rk revs now)
+def tailOk (a : CA) (rk : VK) (me : Std.U64) (revs : List RP) (now : Std.U64) : Bool :=
+  !revoked rk (capsL a) revs && (!a.requires_consent || hasConsent a rk me revs now)
 
 /-- **The spec.** `engine::verify_with a rk me revs now` permits exactly when this holds; `me` and `revs` are the
 host's TrustedState (protocol v2: the action carries neither). -/
 def permits (a : CA) (rk : VK) (me : Std.U64) (revs : List RP) (now : Std.U64) : Bool :=
   versionsOk a && tcb.types.CanonicalAction.verify_binding_pure a && !(capsL a).isEmpty &&
-  (capsL a).all (capOk a rk me now) && (capsL a).any (isActor a) && tailOk a rk revs now
+  (capsL a).all (capOk a rk me now) && (capsL a).any (isActor a) && tailOk a rk me revs now
 
 /-! ## Helpers -/
 
@@ -330,14 +331,14 @@ theorem vec_index_ok {α} [Inhabited α] (v : alloc.vec.Vec α) (i : Std.Usize) 
     | exact eq_ok_of_spec (alloc.vec.Vec.index_usize_spec v i h)
     | exact ⟨_, by simp [alloc.vec.Vec.index_usize, h], rfl⟩
 
-theorem has_valid_consent_spec (a : CA) (rk : VK) (revs : Slice RP) (now : Std.U64) :
-    WP.spec (tcb.engine.has_valid_consent a rk revs now) (fun b => b = hasConsent a rk revs.val now) := by
+theorem has_valid_consent_spec (a : CA) (rk : VK) (me : Std.U64) (revs : Slice RP) (now : Std.U64) :
+    WP.spec (tcb.engine.has_valid_consent a rk me revs now) (fun b => b = hasConsent a rk me revs.val now) := by
   unfold tcb.engine.has_valid_consent
   try unfold tcb.engine.has_valid_consent_loop
   apply loop.spec_decr_nat (measure := fun (k : Std.Usize) => (consL a).length - k.val)
     (inv := fun k => k.val ≤ (consL a).length ∧
       ((consL a).drop k.val).any (fun c => consentRecordOk c a.actor_id a.resource_hash a.required_rights now &&
-        !consentRevoked rk revs.val c) = hasConsent a rk revs.val now)
+        tcb.engine.consent_grantor_authorised_pure c a rk me now && !consentRevoked rk revs.val c) = hasConsent a rk me revs.val now)
   · intro k ⟨hle, hinv⟩
     unfold tcb.engine.has_valid_consent_loop.body
     try dsimp only
@@ -350,16 +351,16 @@ theorem has_valid_consent_spec (a : CA) (rk : VK) (revs : Slice RP) (now : Std.U
       obtain ⟨k2, hk2, hk2v⟩ := eq_ok_of_spec (Usize.add_spec (x := k) (y := 1#usize) (by scalar_tac))
       have hk2e : k2.val = k.val + 1 := by scalar_tac
       by_cases hp : (consentRecordOk x a.actor_id a.resource_hash a.required_rights now &&
-          !consentRevoked rk revs.val x) = true
+          tcb.engine.consent_grantor_authorised_pure x a rk me now && !consentRevoked rk revs.val x) = true
       · have hhit := any_drop_hit (consL a) (fun c => consentRecordOk c a.actor_id a.resource_hash a.required_rights now &&
-          !consentRevoked rk revs.val c) k.val hlt (by rw [hp_def]; exact hp)
-        simp_all [consL, isOkR, core.result.Result.is_ok, alloc.vec.Vec.deref, Slice.from_val]
+          tcb.engine.consent_grantor_authorised_pure c a rk me now && !consentRevoked rk revs.val c) k.val hlt (by rw [hp_def]; exact hp)
+        simp_all [consL, isOkR, core.result.Result.is_ok, alloc.vec.Vec.deref, Slice.from_val, tcb.engine.consent_grantor_authorised]
       · have hstep := any_drop_step (consL a) (fun c => consentRecordOk c a.actor_id a.resource_hash a.required_rights now &&
-          !consentRevoked rk revs.val c) k.val hlt (by rw [hp_def]; simpa using hp)
-        simp_all [consL, isOkR, core.result.Result.is_ok, alloc.vec.Vec.deref, Slice.from_val]
+          tcb.engine.consent_grantor_authorised_pure c a rk me now && !consentRevoked rk revs.val c) k.val hlt (by rw [hp_def]; simpa using hp)
+        simp_all [consL, isOkR, core.result.Result.is_ok, alloc.vec.Vec.deref, Slice.from_val, tcb.engine.consent_grantor_authorised]
         all_goals (first | omega | scalar_tac | skip)
     · have hend := any_drop_end (consL a) (fun c => consentRecordOk c a.actor_id a.resource_hash a.required_rights now &&
-          !consentRevoked rk revs.val c) k.val (by omega)
+          tcb.engine.consent_grantor_authorised_pure c a rk me now && !consentRevoked rk revs.val c) k.val (by omega)
       simp_all [consL, alloc.vec.Vec.len]
   · exact ⟨by simp, by simp [hasConsent]⟩
 
@@ -368,14 +369,14 @@ theorem verify_with_loop_spec (a : CA) (rk : VK) (me : Std.U64) (revs : Slice RP
     (i : Std.Usize) (hi : i.val ≤ (capsL a).length) :
     WP.spec (tcb.engine.verify_with_loop a rk me revs now found i) (fun d => isPermit d =
       (((capsL a).drop i.val).all (capOk a rk me now) &&
-       (found || ((capsL a).drop i.val).any (isActor a)) && tailOk a rk revs.val now)) := by
+       (found || ((capsL a).drop i.val).any (isActor a)) && tailOk a rk me revs.val now)) := by
   unfold tcb.engine.verify_with_loop
   apply loop.spec_decr_nat (measure := fun (x : Bool × Std.Usize) => (capsL a).length - x.2.val)
     (inv := fun x => x.2.val ≤ (capsL a).length ∧
       (((capsL a).drop x.2.val).all (capOk a rk me now) && (x.1 || ((capsL a).drop x.2.val).any (isActor a)) &&
-        tailOk a rk revs.val now) =
+        tailOk a rk me revs.val now) =
       (((capsL a).drop i.val).all (capOk a rk me now) && (found || ((capsL a).drop i.val).any (isActor a)) &&
-        tailOk a rk revs.val now))
+        tailOk a rk me revs.val now))
   · rintro ⟨fd, j⟩ ⟨hle, hinv⟩
     unfold tcb.engine.verify_with_loop.body
     try dsimp only
@@ -396,7 +397,7 @@ theorem verify_with_loop_spec (a : CA) (rk : VK) (me : Std.U64) (revs : Slice RP
       simp only [hend, List.all_nil, List.any_nil, Bool.or_false, Bool.true_and] at hinv
       obtain ⟨r, hr, hrv⟩ := eq_ok_of_spec (any_cap_revoked_spec
         (Slice.from (capsL a) (by first | exact a.capability_proofs.property | scalar_tac)) revs rk)
-      obtain ⟨hc, hcv, hcvv⟩ := eq_ok_of_spec (has_valid_consent_spec a rk revs now)
+      obtain ⟨hc, hcv, hcvv⟩ := eq_ok_of_spec (has_valid_consent_spec a rk me revs now)
       simp_all [capsL, tailOk, isPermit, alloc.vec.Vec.len, alloc.vec.Vec.deref, Slice.from_val]
       all_goals (first | omega | (split <;> simp_all [isPermit]) | skip)
   · exact ⟨hi, rfl⟩

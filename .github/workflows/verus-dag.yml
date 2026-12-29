@@ -235,6 +235,26 @@ jobs:
             file: engine.rs
             from: "        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {"
             to: "        if cs[j].version != PROTOCOL_VERSION {"
+          - name: e-consent-no-anchor
+            file: engine.rs
+            from: "            && consent_grantor_authorised(c, action, root_key, min_epoch, now)\n"
+            to: ""
+          - name: e-consent-self-grant
+            file: engine.rs
+            from: "    if c.grantor == action.actor_id {"
+            to: "    if false && c.grantor == action.actor_id {"
+          - name: e-consent-no-grant-right
+            file: engine.rs
+            from: "            && (g.rights & RIGHT_CONSENT_GRANT) != 0\n"
+            to: ""
+          - name: e-consent-more-than-held
+            file: engine.rs
+            from: "            && (g.rights & c.rights) == c.rights\n"
+            to: ""
+          - name: e-consent-no-chain
+            file: engine.rs
+            from: "            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()\n"
+            to: ""
           - name: e-rev-other-alg-honoured
             file: engine.rs
             from: "    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {"

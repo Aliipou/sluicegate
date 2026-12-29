@@ -92,7 +92,7 @@ jobs:
           CHARON_FLAGS="--preset=aeneas --start-from $TARGET
             --opaque $T::types::{$T::types::CanonicalAction}::verify_binding
             --opaque $T::dag::validate_chain --opaque $T::dag::content_hash
-            --opaque $T::engine::revocation_signature_ok
+            --opaque $T::engine::revocation_signature_ok --opaque $T::engine::consent_grantor_authorised
             --opaque $T::consent::grantor_key_id --opaque $T::consent::consent_signature_ok
             --opaque $T::consent::{$T::consent::ConsentRecord}::compute_consent_id"
           extract() {

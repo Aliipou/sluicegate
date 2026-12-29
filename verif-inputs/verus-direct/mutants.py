@@ -63,6 +63,12 @@ MUTANTS = [
     ("e-no-cap-alg", "        if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {", "        if caps[j].version != PROTOCOL_VERSION {", "engine.rs"),
     ("e-no-consent-version", "        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {", "        if false && cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {", "engine.rs"),
     ("e-no-consent-alg", "        if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {", "        if cs[j].version != PROTOCOL_VERSION {", "engine.rs"),
+    # D-29 consent trust anchor
+    ("e-consent-no-anchor", "            && consent_grantor_authorised(c, action, root_key, min_epoch, now)\n", "", "engine.rs"),
+    ("e-consent-self-grant", "    if c.grantor == action.actor_id {", "    if false && c.grantor == action.actor_id {", "engine.rs"),
+    ("e-consent-no-grant-right", "            && (g.rights & RIGHT_CONSENT_GRANT) != 0\n", "", "engine.rs"),
+    ("e-consent-more-than-held", "            && (g.rights & c.rights) == c.rights\n", "", "engine.rs"),
+    ("e-consent-no-chain", "            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()\n", "", "engine.rs"),
     ("e-rev-other-alg-honoured", "    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {", "    if rev.version != PROTOCOL_VERSION {", "engine.rs"),
     ("e-v1-revocation-honoured", "    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {\n        return false;\n    }\n    revocation_signature_ok", "    revocation_signature_ok", "engine.rs"),
 ]

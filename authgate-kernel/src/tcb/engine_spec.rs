@@ -6,7 +6,7 @@
 
 use crate::tcb::consent::ConsentRecord;
 use crate::tcb::dag::spec::*;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, SIG_ALG_ED25519};
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, RIGHT_CONSENT_GRANT, SIG_ALG_ED25519};
 use ed25519_dalek::VerifyingKey;
 use vstd::prelude::*;
 
@@ -108,8 +108,26 @@ pub open spec fn consent_record_ok(c: ConsentRecord, actor: [u8; 32], resource: 
     &&& spec_consent_sig_ok(c)
 }
 
-pub open spec fn consent_valid(c: ConsentRecord, a: CanonicalAction, root_key: VerifyingKey, revs: Seq<RevocationProof>, now: u64) -> bool {
+/// D-29 (consent trust anchor): `g` is a bundled capability that makes the consent's grantor an authorised grantor:
+/// issued to the grantor, over the consent's resource, carrying `RIGHT_CONSENT_GRANT`, holding every right the consent
+/// grants, with a valid delegation chain to the root under the HOST's min epoch at `now`.
+pub open spec fn grantor_cap_ok(g: CapabilityProof, c: ConsentRecord, caps: Seq<CapabilityProof>, root_key: VerifyingKey, me: u64, now: u64) -> bool {
+    &&& g.subject_id =~= c.grantor
+    &&& g.resource_hash =~= c.resource_hash
+    &&& g.rights & RIGHT_CONSENT_GRANT != 0
+    &&& g.rights & c.rights == c.rights
+    &&& chain_valid(g, caps, root_key, me, now)
+}
+
+/// D-29: the grantor is not the actor, and some bundled capability authorises it (`grantor_cap_ok`).
+pub open spec fn grantor_authorised(c: ConsentRecord, actor: [u8; 32], caps: Seq<CapabilityProof>, root_key: VerifyingKey, me: u64, now: u64) -> bool {
+    &&& !(c.grantor =~= actor)
+    &&& exists|j: int| 0 <= j < caps.len() && grantor_cap_ok(#[trigger] caps[j], c, caps, root_key, me, now)
+}
+
+pub open spec fn consent_valid(c: ConsentRecord, a: CanonicalAction, root_key: VerifyingKey, me: u64, revs: Seq<RevocationProof>, now: u64) -> bool {
     &&& consent_record_ok(c, a.actor_id, a.resource_hash, a.required_rights, now)
+    &&& grantor_authorised(c, a.actor_id, a.capability_proofs@, root_key, me, now)
     &&& !consent_is_revoked(c, revs, root_key)
 }
 
@@ -130,12 +148,13 @@ pub open spec fn layer2_passes(a: CanonicalAction, root_key: VerifyingKey, me: u
 ///    to the actor covers the resource, is unexpired at `now` (now < expiry, D-03), has epoch >= the HOST's min epoch, has
 ///    a valid delegation chain (`chain_valid`, the dag.rs theorem) and grants all required rights (bit subset);
 ///  * Layer 3: no root-signed v2 revocation in the HOST's list targets the content hash of any bundled capability;
-///  * Layer 4: if consent is required, some bundled consent passes the consent check and is not revoked.
+///  * Layer 4: if consent is required, some bundled consent passes the consent check, its grantor is root-authorised
+///    and not the actor (D-29, `grantor_authorised`), and it is not revoked.
 pub open spec fn verify_permits(a: CanonicalAction, root_key: VerifyingKey, me: u64, revs: Seq<RevocationProof>, now: u64) -> bool {
     &&& layer2_passes(a, root_key, me, now)
     &&& !any_revoked(a.capability_proofs@, revs, root_key)
     &&& a.requires_consent ==> exists|k: int|
-        0 <= k < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[k], a, root_key, revs, now)
+        0 <= k < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[k], a, root_key, me, revs, now)
 }
 
 // ── Deny reasons (engine's own checks; the reason of a failing chain comes from validate_chain, unspecified) ────
@@ -177,7 +196,7 @@ pub open spec fn deny_reasons_ok(a: CanonicalAction, root_key: VerifyingKey, me:
     &&& (layer2_passes(a, root_key, me, now) && any_revoked(caps, revs, root_key))
         ==> r == (Decision::Deny { reason: "capability has been explicitly revoked" })
     &&& (layer2_passes(a, root_key, me, now) && !any_revoked(caps, revs, root_key) && a.requires_consent
-        && !exists|k: int| 0 <= k < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[k], a, root_key, revs, now))
+        && !exists|k: int| 0 <= k < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[k], a, root_key, me, revs, now))
         ==> r == (Decision::Deny { reason: "consent required but absent, invalid, or revoked" })
 }
 
@@ -222,7 +241,7 @@ pub proof fn lemma_verdict_ignores_nonce_and_timestamp(
     ensures
         verify_permits(a1, k, me, revs, now) == verify_permits(a2, k, me, revs, now),
 {
-    assert(forall|c: ConsentRecord| #[trigger] consent_valid(c, a1, k, revs, now) == consent_valid(c, a2, k, revs, now));
+    assert(forall|c: ConsentRecord| #[trigger] consent_valid(c, a1, k, me, revs, now) == consent_valid(c, a2, k, me, revs, now));
     assert(forall|c: CapabilityProof| #[trigger] actor_cap_ok(c, a1, k, me, now) == actor_cap_ok(c, a2, k, me, now));
 }
 
@@ -245,7 +264,7 @@ pub proof fn lemma_host_state_only(
     ensures
         verify_permits(a1, k, me, revs, now) == verify_permits(a2, k, me, revs, now),
 {
-    assert(forall|c: ConsentRecord| #[trigger] consent_valid(c, a1, k, revs, now) == consent_valid(c, a2, k, revs, now));
+    assert(forall|c: ConsentRecord| #[trigger] consent_valid(c, a1, k, me, revs, now) == consent_valid(c, a2, k, me, revs, now));
     assert(forall|c: CapabilityProof| #[trigger] actor_cap_ok(c, a1, k, me, now) == actor_cap_ok(c, a2, k, me, now));
 }
 
@@ -308,8 +327,12 @@ pub proof fn lemma_deny_persists_over_time(a: CanonicalAction, k: VerifyingKey, 
         lemma_chain_valid_monotone(caps[i], caps, k, me, t1, me, t2);
     }
     if a.requires_consent {
-        let j = choose|j: int| 0 <= j < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[j], a, k, revs, t2);
-        assert(consent_valid(a.consent_proofs@[j], a, k, revs, t1));
+        let j = choose|j: int| 0 <= j < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[j], a, k, me, revs, t2);
+        let c = a.consent_proofs@[j];
+        let g = choose|g: int| 0 <= g < caps.len() && grantor_cap_ok(#[trigger] caps[g], c, caps, k, me, t2);
+        lemma_chain_valid_monotone(caps[g], caps, k, me, t1, me, t2);
+        assert(grantor_cap_ok(caps[g], c, caps, k, me, t1));
+        assert(consent_valid(c, a, k, me, revs, t1));
     }
 }
 
@@ -328,12 +351,12 @@ pub proof fn lemma_revocation_only_removes(
         assert(revs2[m] == revs1[m]);
     }
     if a.requires_consent {
-        let j = choose|j: int| 0 <= j < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[j], a, k, revs2, now);
+        let j = choose|j: int| 0 <= j < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[j], a, k, me, revs2, now);
         let c = a.consent_proofs@[j];
         assert forall|m: int| 0 <= m < revs1.len() implies !revokes_consent(c, #[trigger] revs1[m], k) || !c.revocable by {
             assert(revs2[m] == revs1[m]);
         }
-        assert(consent_valid(c, a, k, revs1, now));
+        assert(consent_valid(c, a, k, me, revs1, now));
     }
 }
 
@@ -350,6 +373,15 @@ pub proof fn lemma_min_epoch_only_removes(a: CanonicalAction, k: VerifyingKey, m
     assert forall|i: int| 0 <= i < caps.len() && #[trigger] is_actor_cap(caps[i], a) implies actor_cap_ok(caps[i], a, k, m1, now) by {
         assert(actor_cap_ok(caps[i], a, k, m2, now));
         lemma_chain_valid_monotone(caps[i], caps, k, m1, now, m2, now);
+    }
+    if a.requires_consent {
+        // D-29: the grantor's authority chain is checked under the host's min epoch too, and stays valid when lowered.
+        let j = choose|j: int| 0 <= j < a.consent_proofs@.len() && consent_valid(#[trigger] a.consent_proofs@[j], a, k, m2, revs, now);
+        let c = a.consent_proofs@[j];
+        let g = choose|g: int| 0 <= g < caps.len() && grantor_cap_ok(#[trigger] caps[g], c, caps, k, m2, now);
+        lemma_chain_valid_monotone(caps[g], caps, k, m1, now, m2, now);
+        assert(grantor_cap_ok(caps[g], c, caps, k, m1, now));
+        assert(consent_valid(c, a, k, m1, revs, now));
     }
 }
 

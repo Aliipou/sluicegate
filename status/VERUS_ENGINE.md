@@ -581,3 +581,22 @@ KILLED   c-expiry-boundary              exit=1 'verification results:: 32 verifi
 KILLED   c-no-consent-id                exit=1 'verification results:: 32 verified, 1 errors' first: error: postcondition not satisfied
 KILLED   c-no-signature                 exit=1 'verification results:: 32 verified, 1 errors' first: error: postcondition not satisfied
 ```
+
+## D-29 consent trust anchor (2026-12-29; merge of feat/protocol-v2 4634f11 / 7e93b99)
+- **Exec.** `consent_grantor_authorised` is an index loop over the bundle. Its contract is
+  `r == grantor_authorised(c, actor, caps, root_key, min_epoch, now)`:
+  - the grantor is not the actor;
+  - some cap is issued to the grantor, over the consent's resource;
+  - that cap carries `RIGHT_CONSENT_GRANT` and holds every right the consent grants;
+  - that cap is `chain_valid` under the HOST min epoch.
+- **Spec.** `consent_valid` now takes `me` and requires `grantor_authorised`.
+  - `lemma_deny_persists_over_time` and `lemma_min_epoch_only_removes` carry the grantor's chain through
+    `lemma_chain_valid_monotone`. Raising the host epoch can now also invalidate a consent.
+- **Mutants:**
+  - `e-consent-no-anchor`;
+  - `e-consent-self-grant`;
+  - `e-consent-no-grant-right`;
+  - `e-consent-more-than-held`;
+  - `e-consent-no-chain`.
+- **Aeneas** (formal/aeneas-engine): the anchor is an opaque oracle (`consent_grantor_authorised_pure`), the same as
+  `validate_chain`.

@@ -1,5 +1,5 @@
 //! Behaviour equivalence of the Verus-shaped `engine::verify` (index loops, `verify_with`) with the function it
-//! replaced: `verify_reference` below is `engine::verify` of protocol v2 (feat/protocol-v2 45efe85), copied verbatim
+//! replaced: `verify_reference` below is `engine::verify` of protocol v2 (feat/protocol-v2 4634f11: + D-29), copied verbatim
 //! apart from the names (its revocation-signature check is copied too, as `verify_revocation_sig_reference`). Random scenarios cover Permit and every deny reason, with
 //! delegated chains, revocations (valid/forged, by content hash or by stored label) and consents; any divergence of
 //! the full `Decision` (reason string included) fails.
@@ -7,12 +7,12 @@
 use super::*;
 use crate::tcb::consent::{verify_consent, ConsentRecord};
 use crate::tcb::call_gate::TrustedState;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, SIG_ALG_ED25519, SIG_ALG_HYBRID_MLDSA65_ED25519};
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, RIGHT_CONSENT_GRANT, SIG_ALG_ED25519, SIG_ALG_HYBRID_MLDSA65_ED25519};
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 
-/// `engine::verify` on feat/protocol-v2 at 45efe85 (protocol v2 + D-03 + D-27, iterator form), verbatim apart from
-/// the names.
+/// `engine::verify` on feat/protocol-v2 at 4634f11 (protocol v2 + D-03 + D-27 + D-29, iterator form), verbatim apart
+/// from the names.
 #[allow(clippy::all)]
 fn verify_reference(
     action: &CanonicalAction,
@@ -107,6 +107,11 @@ fn verify_reference(
             if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_err() {
                 return false;
             }
+            // Trust anchor: a self-signed consent proves only that SOME key signed. The grantor must be a principal
+            // the root authorised to grant consent over this resource, and must not be the actor itself.
+            if !consent_grantor_authorised_reference(c, action, root_key, min_epoch, now) {
+                return false;
+            }
             let revoked = c.revocable
                 && trusted.revocations().iter().any(|rev| {
                     rev.target_proof_hash == c.consent_id && verify_revocation_sig_reference(rev, root_key)
@@ -119,6 +124,29 @@ fn verify_reference(
     }
 
     Decision::Permit
+}
+
+/// The consent's grantor must (a) differ from the actor and (b) be the subject of a proof in the bundle that chains to the
+/// root key (valid, unexpired, epoch-current), covers the SAME resource, carries `RIGHT_CONSENT_GRANT`, and holds every right
+/// the consent grants (a grantor cannot consent to more than it holds).
+#[allow(clippy::all)]
+fn consent_grantor_authorised_reference(
+    c: &ConsentRecord,
+    action: &CanonicalAction,
+    root_key: &VerifyingKey,
+    min_epoch: u64,
+    now: u64,
+) -> bool {
+    if c.grantor == action.actor_id {
+        return false;
+    }
+    action.capability_proofs.iter().any(|g| {
+        g.subject_id == c.grantor
+            && g.resource_hash == c.resource_hash
+            && (g.rights & RIGHT_CONSENT_GRANT) != 0
+            && (g.rights & c.rights) == c.rights
+            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()
+    })
 }
 
 /// RT31-1: revocations match the proof's identity DERIVED from its content, never the stored,
@@ -220,6 +248,13 @@ fn scenario(rng: &mut Rng) -> (CanonicalAction, ed25519_dalek::VerifyingKey, Tru
         } else {
             caps.push(cap(signer, IssuerRef::Root, subject, res, rights, expiry, epoch));
         }
+    }
+    // D-29: usually bundle the consent grantor's root-issued authority (sometimes without the grant right, or for
+    // another resource), so consent-gated permits and anchor denials both occur.
+    if rng.chance(70) {
+        let grant = if rng.chance(85) { 0b0111 | RIGHT_CONSENT_GRANT } else { 0b0111 };
+        let gres = if rng.chance(90) { RES } else { [0x03; 32] };
+        caps.push(cap(&root, IssuerRef::Root, id_of(&grantor), gres, grant, NOW + 5, 2 + rng.below(2)));
     }
     if rng.chance(10) && !caps.is_empty() {
         let i = rng.below(caps.len() as u64) as usize;

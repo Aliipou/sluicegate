@@ -18,10 +18,11 @@ import os, pathlib, re, sys
 
 # The crypto boundary of engine::verify (+ consent::verify_consent). validate_chain is opaque here as well: it is
 # refined separately (formal/aeneas-real on refine/aeneas-validate-chain-main), so this proof treats its verdict as
-# an uninterpreted function of its arguments.
+# an uninterpreted function of its arguments. So is the D-29 consent anchor (engine::consent_grantor_authorised): its
+# body is verified by Verus (status/VERUS_ENGINE.md), not by this Aeneas proof.
 TOTAL = os.environ.get("AENEAS_TOTAL", " ".join([
     "tcb.types.CanonicalAction.verify_binding", "tcb.dag.validate_chain", "tcb.dag.content_hash",
-    "tcb.engine.revocation_signature_ok", "tcb.consent.grantor_key_id",
+    "tcb.engine.revocation_signature_ok", "tcb.engine.consent_grantor_authorised", "tcb.consent.grantor_key_id",
     "tcb.consent.ConsentRecord.compute_consent_id", "tcb.consent.consent_signature_ok"])).split()
 INSTANCES = """
 -- Inhabitants for the `opaque` pure crypto functions below (any value works: nothing is assumed about it).

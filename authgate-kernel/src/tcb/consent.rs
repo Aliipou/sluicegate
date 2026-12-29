@@ -102,7 +102,7 @@ impl ConsentRecord {
     }
 
     /// Recompute the stable consent identifier from the record's fields.
-    /// SHA-256(version ‖ TAG_CNS_ID ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
+    /// SHA-256(version ‖ TAG_CNS_ID ‖ sig_alg ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
     // Verus (status/VERUS_ENGINE.md): an Oracle function of the consent proof (opaque; uninterpreted contract).
     #[cfg_attr(verus_keep_ghost, verus_verify(external_body))]
     #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures r == crate::tcb::engine::spec::spec_consent_id(*self)))]
@@ -309,6 +309,12 @@ mod tests {
         rev
     }
 
+    /// Root-signed authority for `grantor_sk` to grant consent over RESOURCE (the trust anchor `engine::verify` now requires).
+    fn grantor_auth(root_sk: &SigningKey, grantor_sk: &SigningKey) -> CapabilityProof {
+        let subject: Bytes32 = Sha256::digest(grantor_sk.verifying_key().to_bytes()).into();
+        build_root_cap(root_sk, subject, RESOURCE, RIGHT_READ | RIGHT_CONSENT_GRANT)
+    }
+
     const ACTOR: Bytes32 = [1u8; 32];
     const RESOURCE: Bytes32 = [2u8; 32];
 
@@ -326,7 +332,7 @@ mod tests {
         let grantor_sk = SigningKey::generate(&mut OsRng);
         let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
-        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![consent], vec![]);
         assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
 
@@ -453,8 +459,9 @@ mod tests {
         let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
         let rev = make_revocation(&root_sk, consent.consent_id);
+        // D-29: grantor authorised, so the denial comes from the revocation, not the trust anchor.
         let action = seal_action(
-            ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![rev],
+            ACTOR, RESOURCE, RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![consent], vec![rev],
         );
         assert!(matches!(
             verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
@@ -470,7 +477,7 @@ mod tests {
         let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, false);
         let rev = make_revocation(&root_sk, consent.consent_id);
         let action = seal_action(
-            ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![rev],
+            ACTOR, RESOURCE, RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![consent], vec![rev],
         );
         assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
@@ -490,7 +497,7 @@ mod tests {
             signature: [0u8; 64],
         };
         let action = seal_action(
-            ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![fake_rev],
+            ACTOR, RESOURCE, RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![consent], vec![fake_rev],
         );
         assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
@@ -503,7 +510,7 @@ mod tests {
         let expired = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, NOW - 1, true);
         let valid = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
         let action = seal_action(
-            ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![expired, valid], vec![],
+            ACTOR, RESOURCE, RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![expired, valid], vec![],
         );
         assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
     }
@@ -534,5 +541,87 @@ mod tests {
             verify(&action, &root_sk.verifying_key(), &action.ts, NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
+    }
+
+    // ---- trust anchor: who may grant consent ----
+    fn deny_consent(a: &Sealed, root: &SigningKey) {
+        assert!(
+            matches!(
+                verify(a, &root.verifying_key(), &a.ts, NOW),
+                Decision::Deny { reason: "consent required but absent, invalid, or revoked" }
+            ),
+            "expected the consent gate to deny"
+        );
+    }
+
+    #[test]
+    fn self_signed_consent_without_root_authority_denied() {
+        // The finding: anyone could mint a keypair, sign a consent for themselves and satisfy requires_consent.
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let stranger_sk = SigningKey::generate(&mut OsRng);
+        let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
+        let consent = build_consent(&stranger_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
+    }
+
+    #[test]
+    fn actor_cannot_grant_consent_to_itself_even_with_authority() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let me_sk = SigningKey::generate(&mut OsRng);
+        let me: Bytes32 = Sha256::digest(me_sk.verifying_key().to_bytes()).into();
+        let cap = build_root_cap(&root_sk, me, RESOURCE, RIGHT_READ | RIGHT_CONSENT_GRANT);
+        let consent = build_consent(&me_sk, me, RESOURCE, RIGHT_READ, 0, true);
+        let action = seal_action(me, RESOURCE, RIGHT_READ, vec![cap], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
+    }
+
+    #[test]
+    fn authority_over_a_different_resource_does_not_count() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let grantor_sk = SigningKey::generate(&mut OsRng);
+        let subject: Bytes32 = Sha256::digest(grantor_sk.verifying_key().to_bytes()).into();
+        let auth = build_root_cap(&root_sk, subject, [9u8; 32], RIGHT_READ | RIGHT_CONSENT_GRANT);
+        let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
+        let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap, auth], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
+    }
+
+    #[test]
+    fn authority_without_the_consent_grant_right_does_not_count() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let grantor_sk = SigningKey::generate(&mut OsRng);
+        let subject: Bytes32 = Sha256::digest(grantor_sk.verifying_key().to_bytes()).into();
+        let auth = build_root_cap(&root_sk, subject, RESOURCE, RIGHT_READ); // READ only
+        let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
+        let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap, auth], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
+    }
+
+    #[test]
+    fn grantor_cannot_consent_to_more_than_it_holds() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let grantor_sk = SigningKey::generate(&mut OsRng);
+        let subject: Bytes32 = Sha256::digest(grantor_sk.verifying_key().to_bytes()).into();
+        let auth = build_root_cap(&root_sk, subject, RESOURCE, RIGHT_CONSENT_GRANT | RIGHT_READ);
+        let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE);
+        // consent claims WRITE too, which the grantor's authority does not carry
+        let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, 0, true);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, vec![cap, auth], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
+    }
+
+    #[test]
+    fn authority_signed_by_a_different_root_does_not_count() {
+        let root_sk = SigningKey::generate(&mut OsRng);
+        let other_root = SigningKey::generate(&mut OsRng);
+        let grantor_sk = SigningKey::generate(&mut OsRng);
+        let cap = build_root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
+        let auth = grantor_auth(&other_root, &grantor_sk); // chains to the WRONG root
+        let consent = build_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
+        let action = seal_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap, auth], true, vec![consent], vec![]);
+        deny_consent(&action, &root_sk);
     }
 }
