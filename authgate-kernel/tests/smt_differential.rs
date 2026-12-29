@@ -120,7 +120,7 @@ fn z3_model_and_validate_chain_agree() {
         println!("  {cat:<10} {agree}/{total} agree");
     }
     for cat in ["accept", "subset", "delegate", "resource", "identity", "signature", "expiry",
-                "epoch", "parent", "depth", "leaf_hash", "truncated"] {
+                "epoch", "parent", "depth", "leaf_hash", "truncated", "narrow"] {
         assert!(per_cat.get(cat).is_some_and(|(t, _)| *t > 0), "no sample for category {cat}");
     }
     assert!(mismatches.is_empty(), "{} verdict mismatches:\n{}", mismatches.len(), mismatches.join("\n"));
