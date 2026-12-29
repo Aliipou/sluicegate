@@ -13,7 +13,9 @@ use sha2::{Digest, Sha256, Sha512};
 use crate::tcb::call_gate::CallGate;
 use crate::tcb::consent::{verify_consent, ConsentRecord};
 use crate::tcb::dag::validate_chain;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, IssuerRef, RIGHT_DELEGATE, RIGHT_READ};
+use crate::tcb::types::{
+    is_signer_key, verify_signed, CanonicalAction, CapabilityProof, Decision, IssuerRef, RIGHT_DELEGATE, RIGHT_READ,
+};
 
 /// rv53: public key of the secret [1; 32].
 const RV53_A: &str = "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c";
@@ -178,4 +180,52 @@ fn honest_prime_order_keys_still_work() {
     p.signature = root.sign(&p.signing_message()).to_bytes();
     let p = seal(p);
     assert_eq!(validate_chain(&p, std::slice::from_ref(&p), &root.verifying_key(), 1, NOW), Ok(()));
+}
+
+/// Only y < 19 has a second, non-canonical encoding (y + p < 2^255); with the sign bit that is 38
+/// byte strings. None of them names a key `is_signer_key` accepts, so for accepted keys the bytes
+/// determine the point and the secret: comparing signers (subject_id) by key bytes is sound.
+#[test]
+fn non_canonical_encodings_never_name_a_signer_key() {
+    let mut parsed = 0;
+    for y in 0u8..19 {
+        for sign in [0u8, 0x80] {
+            // p = 2^255 - 19 is ed ff .. ff 7f little-endian; y + p only changes the low byte.
+            let mut b = [0xffu8; 32];
+            b[0] = 0xed + y;
+            b[31] = 0x7f | sign;
+            if let Ok(k) = VerifyingKey::from_bytes(&b) {
+                parsed += 1;
+                assert!(!is_signer_key(&k), "non-canonical encoding {} accepted", hex::encode(b));
+            }
+        }
+    }
+    assert!(parsed > 0, "no non-canonical encoding parsed: the test checks nothing");
+}
+
+#[test]
+fn verify_signed_refuses_the_mixed_key_even_with_a_strict_valid_signature() {
+    let (sk, a2) = (secret(), mixed_key());
+    let msg = b"rv53";
+    let sig = sign_as(&sk, &a2, msg);
+    assert!(a2.verify_strict(msg, &sig).is_ok());
+    assert!(!verify_signed(&a2, msg, &sig.to_bytes()));
+    assert!(verify_signed(&sk.verifying_key(), msg, &sk.sign(msg).to_bytes()));
+}
+
+/// Every TCB signature check goes through `types::verify_signed`: no direct `verify_strict` or
+/// non-strict `verify` is left in the trusted code (in-file test modules excluded).
+#[test]
+fn every_tcb_signature_check_goes_through_verify_signed() {
+    for (name, src) in [
+        ("dag.rs", include_str!("dag.rs")),
+        ("consent.rs", include_str!("consent.rs")),
+        ("engine.rs", include_str!("engine.rs")),
+        ("call_gate.rs", include_str!("call_gate.rs")),
+        ("sequence.rs", include_str!("sequence.rs")),
+    ] {
+        let trusted = src.split("#[cfg(test)]").next().unwrap_or(src);
+        assert!(!trusted.contains("verify_strict("), "{name} calls verify_strict directly");
+        assert!(!trusted.contains(".verify("), "{name} calls a non-strict verify");
+    }
 }
