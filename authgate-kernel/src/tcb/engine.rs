@@ -35,6 +35,11 @@ use self::spec::*;
 use crate::tcb::dag::spec::*;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+// `proof!{..}` hints are Verus-only: a no-op outside the Verus driver (same as dag.rs).
+#[cfg(not(verus_keep_ghost))]
+macro_rules! proof {
+    ($($ghost:tt)*) => {};
+}
 
 /// Verify an action. Stateless — no global state, no side effects.
 ///
@@ -359,6 +364,9 @@ fn all_caps_v2(caps: &[CapabilityProof]) -> bool {
     ))]
     while j < caps.len() {
         if caps[j].version != PROTOCOL_VERSION || caps[j].sig_alg != SIG_ALG_ED25519 {
+            proof! {
+                assert(!format_ok_cap(caps@[j as int])); // the witness for the negated forall
+            }
             return false;
         }
         j += 1;
@@ -383,6 +391,9 @@ fn all_consents_v2(cs: &[ConsentRecord]) -> bool {
     ))]
     while j < cs.len() {
         if cs[j].version != PROTOCOL_VERSION || cs[j].sig_alg != SIG_ALG_ED25519 {
+            proof! {
+                assert(!format_ok_consent(cs@[j as int])); // the witness for the negated forall
+            }
             return false;
         }
         j += 1;

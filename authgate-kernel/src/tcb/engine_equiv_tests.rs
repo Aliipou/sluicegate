@@ -236,7 +236,8 @@ fn scenario(rng: &mut Rng) -> (CanonicalAction, ed25519_dalek::VerifyingKey, Tru
         let subject = if rng.chance(75) { actor } else { other };
         let res = if rng.chance(8) { [0x03; 32] } else { RES };
         let rights = if rng.chance(80) { 0b0111 } else { rng.below(8) };
-        let expiry = if rng.chance(8) { NOW - 1 } else { NOW + rng.below(2) };
+        // D-03 (exclusive): NOW + 1 is the boundary (expired at now = NOW + 1, valid at NOW)
+        let expiry = if rng.chance(8) { NOW - 1 } else { NOW + 1 + rng.below(2) };
         let epoch = 1 + rng.below(3);
         let signer = if rng.chance(5) { &rogue } else { &root };
         if rng.chance(40) {
