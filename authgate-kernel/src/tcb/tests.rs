@@ -1170,10 +1170,15 @@ mod tcb_tests {
     fn types_cap_canonical_bytes_length_is_fixed() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        // v2 root: 1+16 + 32+32+32+8+8+8 + 1 + 64+32 = 234 bytes
-        // (version + domain tag + proof_hash + subject + resource + rights + expiry + epoch
-        //  + issuer tag 0x00 + sig + pubkey); a delegated cap adds the 32-byte parent hash.
-        assert_eq!(cap.to_canonical_bytes().len(), 234);
+        // v2 root: 1+16+1 + 32+32+32+8+8+8 + 1 + 64+32 = 235 bytes
+        // (version + domain tag + sig_alg (D-27) + proof_hash + subject + resource + rights
+        //  + expiry + epoch + issuer tag 0x00 + sig + pubkey); a delegated cap adds the
+        //  32-byte parent hash.
+        let bytes = cap.to_canonical_bytes();
+        assert_eq!(bytes.len(), 235);
+        assert_eq!(bytes[0], crate::tcb::types::PROTOCOL_VERSION);
+        assert_eq!(&bytes[1..17], crate::tcb::types::TAG_CAP_HASH);
+        assert_eq!(bytes[17], crate::tcb::types::SIG_ALG_ED25519, "D-27: sig_alg follows the tag");
     }
 
     #[test]
@@ -1199,8 +1204,13 @@ mod tcb_tests {
     #[test]
     fn types_revocation_canonical_bytes_length_is_fixed() {
         let rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
-        // v2: 1 (version) + 16 (domain tag) + 32 (target) + 8 (revoked_at) + 64 (sig) = 121 bytes
-        assert_eq!(rev.to_canonical_bytes().len(), 121);
+        // v2: 1 (version) + 16 (domain tag) + 1 (sig_alg, D-27) + 32 (target) + 8 (revoked_at)
+        //     + 64 (sig) = 122 bytes
+        let bytes = rev.to_canonical_bytes();
+        assert_eq!(bytes.len(), 122);
+        assert_eq!(bytes[0], crate::tcb::types::PROTOCOL_VERSION);
+        assert_eq!(&bytes[1..17], crate::tcb::types::TAG_REV_HASH);
+        assert_eq!(bytes[17], crate::tcb::types::SIG_ALG_ED25519, "D-27: sig_alg follows the tag");
     }
 
     // ── CanonicalAction::compute_hash() changes with every field ─────────────

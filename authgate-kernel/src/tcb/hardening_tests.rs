@@ -485,13 +485,26 @@ mod hardening_tests {
     }
 
     #[test]
-    fn permit_now_equals_u64_max_expiry_u64_max() {
-        // expiry < now is false when both are u64::MAX → not expired
+    fn deny_now_equals_u64_max_expiry_u64_max() {
+        // D-03: a capability is valid iff now < expiry. When both are u64::MAX the
+        // capability is expired (was Permit under the v1 inclusive rule), and the
+        // check must not wrap or overflow at the top of the range.
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, u64::MAX, EPOCH);
         let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
-        assert_eq!(verify(&action, &root_vk, &trusted(), u64::MAX), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), u64::MAX),
+            Decision::Deny { reason: "capability has expired" });
+    }
+
+    #[test]
+    fn permit_now_u64_max_minus_one_expiry_u64_max() {
+        // D-03 boundary at the top of the range: one tick before expiry is still valid.
+        let root_sk = rk();
+        let root_vk = root_sk.verifying_key();
+        let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, u64::MAX, EPOCH);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), u64::MAX - 1), Decision::Permit);
     }
 
     // ── Proptest: arithmetic invariants ──────────────────────────────────────
