@@ -381,6 +381,16 @@ def main() -> None:
     """Console entry: `authgate-server`."""
     import uvicorn
 
+    from authgate.kernel import _BACKEND
+
+    # D-21: production serves only on the Rust kernel; the Python reference is test-only.
+    if _BACKEND != "rust":
+        raise SystemExit(
+            "authgate-server: refusing to serve with the Python reference backend "
+            "(AUTHGATE_BACKEND=python is test-only). Install the Rust kernel: "
+            "pip install ./authgate-kernel"
+        )
+
     uvicorn.run(
         "authgate.api.app:app",
         host=os.environ.get("HOST", "0.0.0.0"),
