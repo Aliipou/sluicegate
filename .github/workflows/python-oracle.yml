@@ -1,0 +1,86 @@
+# The shipped Python against this repository's Rust, on the same inputs. See conformance/python-oracle/README.md.
+name: Python oracle
+
+on:
+  push:
+    branches: ["rustport/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ORACLE_COMMIT: 0d134e6cb0b8aeb8018b29ca2ea813324f9abe75
+  TZ: UTC
+  # 1800000000, the instant every vector is decided at (frozen, not ticking)
+  FROZEN: "2027-01-15 08:00:00"
+
+jobs:
+  compare:
+    name: Python and Rust, same inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: conformance/python-oracle
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - run: sudo apt-get update -q && sudo apt-get install -yq faketime
+
+      - name: The pinned Python still gives the recorded answers
+        run: |
+          mkdir -p "$RUNNER_TEMP/oracle" "$RUNNER_TEMP/out"
+          git -C ../.. archive "$ORACLE_COMMIT" src | tar -x -C "$RUNNER_TEMP/oracle"
+          PYTHONPATH="$RUNNER_TEMP/oracle/src" python oracle.py write "$RUNNER_TEMP/out/vectors_v1.jsonl"
+          cmp "$RUNNER_TEMP/out/vectors_v1.jsonl" vectors_v1.jsonl
+
+      - name: engine::verify and CallGate, clock frozen
+        working-directory: authgate-kernel
+        run: |
+          cargo test --locked --no-default-features --test python_oracle_replay --no-run --message-format=json \
+            | python3 -c 'import json,sys; print(next(e for e in (json.loads(l)["executable"] for l in sys.stdin if "\"name\":\"python_oracle_replay\"" in l and "\"executable\"" in l) if e))' \
+            > "$RUNNER_TEMP/replay.path"
+          ORACLE_FROZEN=1 ORACLE_OUT="$RUNNER_TEMP/out/rust.jsonl" faketime -f "$FROZEN" "$(cat "$RUNNER_TEMP/replay.path")" --nocapture
+
+      - name: PyO3 classes, clock frozen
+        run: |
+          (cd ../../authgate-kernel && cargo build --locked --lib)
+          mkdir -p "$RUNNER_TEMP/ext"
+          cp ../../authgate-kernel/target/debug/libauthgate_kernel.so "$RUNNER_TEMP/ext/authgate_kernel.so"
+          PYTHONPATH="$RUNNER_TEMP/ext" faketime -f "$FROZEN" python oracle.py pyo3 vectors_v1.jsonl "$RUNNER_TEMP/out/pyo3.jsonl"
+
+      - name: Every difference has a known cause
+        run: |
+          python explain.py vectors_v1.jsonl "$RUNNER_TEMP/out/rust.jsonl" "$RUNNER_TEMP/out/pyo3.jsonl" differences.json \
+            "$RUNNER_TEMP/out/agreement_v1.jsonl" "$RUNNER_TEMP/out/AGREEMENT.md" | tee "$RUNNER_TEMP/out/explain.log"
+          cat "$RUNNER_TEMP/out/AGREEMENT.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-oracle
+          path: ${{ runner.temp }}/out
+      - name: The recorded comparison is the current one
+        run: |
+          cmp "$RUNNER_TEMP/out/agreement_v1.jsonl" agreement_v1.jsonl
+          cmp "$RUNNER_TEMP/out/AGREEMENT.md" AGREEMENT.md
+
+      - name: Replay against the record, frozen and on the host clock
+        run: |
+          cd ../../authgate-kernel
+          ORACLE_FROZEN=1 faketime -f "$FROZEN" "$(cat "$RUNNER_TEMP/replay.path")" --nocapture
+          "$(cat "$RUNNER_TEMP/replay.path")" --nocapture
+      - name: Planted bugs in the Rust must be caught
+        working-directory: .
+        run: python conformance/python-oracle/planted_bugs.py
