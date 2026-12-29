@@ -16,10 +16,10 @@ crate-type = ["cdylib", "rlib"]
 #             Build: wasm-pack build --target web -- --features wasm
 #             Requires: wasm-pack, wasm32 target installed.
 #
-# embedded  — Enables #[no_std] + alloc for bare-metal/RTOS targets.
-#             Build: cargo build --target thumbv7em-none-eabihf --features embedded
-#             Note: expiry checks are disabled (no_std has no system clock;
-#             use expires_at = None or supply your own time source via the C ABI).
+# embedded  — For targets without a system clock. The caller MUST install a clock
+#             (authgate_kernel::clock::install_clock) before verifying; without one,
+#             every claim that has an expiry is treated as expired (fail closed).
+#             Expiry is never disabled (D-26). The crate is not no_std yet.
 
 [features]
 default  = ["python"]

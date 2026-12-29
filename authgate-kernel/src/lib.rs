@@ -27,6 +27,9 @@ pub mod session_clock;
 pub mod capability;
 mod crypto;
 pub mod engine;
+/// Caller-supplied clock for the legacy engine under `embedded` (D-26).
+#[cfg(feature = "embedded")]
+pub mod clock;
 #[cfg(all(test, feature = "embedded"))]
 mod engine_embedded_tests;
 /// Python-facing "v1" entity model (pyo3 classes). Not used by the TCB or

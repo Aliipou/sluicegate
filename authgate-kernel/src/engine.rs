@@ -1,15 +1,14 @@
 //! Pure-Rust, no-PyO3 verification engine.
 //! All kernel logic lives here; PyO3 and C layers are thin facades.
 //!
-//! `embedded` feature: enables `#[no_std] + alloc`. Expiry checks are
-//! disabled (no system clock); use `expires_at = None` on all claims, or
-//! gate expiry externally via the C ABI before calling `verify`.
+//! `embedded` feature: no system clock. The caller must install one with
+//! `clock::install_clock`; until then every claim that has an expiry is
+//! treated as expired (D-26: expiry is never disabled).
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used)]
 #![deny(clippy::expect_used)]
 #![deny(clippy::indexing_slicing)]
 #![deny(clippy::panic)]
-#![cfg_attr(feature = "embedded", no_std)]
 #[cfg(feature = "embedded")]
 extern crate alloc;
 #[cfg(feature = "embedded")]
@@ -30,11 +29,13 @@ fn now_secs() -> f64 {
             .unwrap_or_default()
             .as_secs_f64()
     }
-    // On embedded targets there is no system clock.
-    // Returning 0.0 means expires_at is only meaningful when > 0.
-    // Use expires_at = None for time-unlimited claims on embedded.
+    // D-26: no system clock on embedded targets. The caller installs one
+    // (`clock::install_clock`); without it, now = +inf, so every claim with an
+    // expiry is expired (fail closed). Expiry is never switched off.
     #[cfg(feature = "embedded")]
-    { 0.0 }
+    {
+        crate::clock::caller_now().unwrap_or(f64::INFINITY)
+    }
 }
 
 fn claim_valid(c: &ClaimWire) -> bool {

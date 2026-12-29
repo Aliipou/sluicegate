@@ -38,3 +38,18 @@ fn embedded_clock_expired_claim_is_denied() {
     let r = verify(&registry(Some(1.0)), &read_db());
     assert!(!r.permitted, "embedded build treated an expired claim as valid: {:?}", r.violations);
 }
+
+fn fixed_clock() -> f64 {
+    1_000.0
+}
+
+/// With the caller's clock installed, expiry is evaluated against it.
+#[test]
+fn embedded_clock_caller_clock_decides_expiry() {
+    // Same fn from every test: a second install is refused, the clock stays the same.
+    let _ = crate::clock::install_clock(fixed_clock);
+    assert_eq!(crate::clock::caller_now(), Some(1_000.0));
+    assert!(crate::clock::install_clock(|| 0.0).is_err(), "clock must not be replaceable");
+    assert!(verify(&registry(Some(2_000.0)), &read_db()).permitted);
+    assert!(!verify(&registry(Some(999.0)), &read_db()).permitted);
+}
