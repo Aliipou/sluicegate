@@ -8,11 +8,11 @@ Start with [AGREEMENT.md](AGREEMENT.md): the counts, the causes with a ruling on
 | File | What it is |
 |---|---|
 | `oracle.py` | The scenarios, and a driver that runs them on the Python classes or on the PyO3 classes |
-| `vectors_v1.jsonl` | Each scenario with the answer of the Python at commit `0d134e6` |
-| `../../authgate-kernel/tests/python_oracle_replay.rs` | Replays them on `engine::verify` and on `tcb::CallGate` with real signatures |
+| `authgate-kernel/tests/python_oracle/vectors_v1.jsonl` | Each scenario with the answer of the Python at commit `0d134e6` |
+| `authgate-kernel/tests/python_oracle_replay.rs` | Replays them on `engine::verify` and on `tcb::CallGate` with real signatures |
 | `explain.py` | Finds the cause of each difference; fails on one it cannot explain |
 | `differences.json` | One entry per cause: which side is right, and why |
-| `agreement_v1.jsonl` | Per vector and surface: agree or not, the cause, the Rust answer |
+| `authgate-kernel/tests/python_oracle/agreement_v1.jsonl` | Per vector and surface: agree or not, the cause, the Rust answer |
 | `planted_bugs.py` | Breaks the Rust in 23 ways; the replay must notice each |
 
 ## Changing something

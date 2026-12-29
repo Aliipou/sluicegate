@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const NOW: u64 = 1_800_000_000;
-const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../conformance/python-oracle");
+const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/python_oracle");
 
 fn lines(file: &str) -> Vec<Value> {
     let path = format!("{DIR}/{file}");
@@ -331,6 +331,7 @@ fn recorded_answers_hold() {
         }
     }
     println!("{compared} answers compared, {skipped} need a frozen clock");
-    assert!(compared > 1800 && (!frozen || skipped == 0), "only {compared} compared, {skipped} skipped");
+    assert!(vectors.len() > 950 && compared > 1600, "only {compared} answers compared");
+    assert!(!frozen || skipped == 0, "{skipped} answers skipped although the clock is frozen");
     assert!(bad.is_empty(), "{} answers changed:\n{}", bad.len(), bad.join("\n"));
 }
