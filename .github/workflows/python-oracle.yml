@@ -14,7 +14,7 @@ permissions:
 env:
   ORACLE_COMMIT: 0d134e6cb0b8aeb8018b29ca2ea813324f9abe75
   TZ: UTC
-  # inside the crate, because cargo-mutants copies only authgate-kernel/
+  # a copy inside the crate, because cargo-mutants copies only authgate-kernel/
   DATA: ${{ github.workspace }}/authgate-kernel/tests/python_oracle
   # 1800000000, the instant every vector is decided at (frozen, not ticking)
   FROZEN: "2027-01-15 08:00:00"
@@ -40,6 +40,12 @@ jobs:
         with:
           workspaces: authgate-kernel
       - run: sudo apt-get update -q && sudo apt-get install -yq faketime
+
+      - name: The copies in the crate are the originals
+        working-directory: .
+        run: |
+          sha256sum --check --strict "$DATA/SOURCES.sha256"
+          for f in vectors_v1.jsonl agreement_v1.jsonl; do cmp "conformance/python-oracle/$f" "$DATA/$f"; done
 
       - name: The pinned Python still gives the recorded answers
         run: |
