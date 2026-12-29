@@ -51,6 +51,9 @@ Section Chain.
                && beq_bytes (pk_hash cur) (cp_subject_id par)
                && rights_subset (cp_rights cur) (cp_rights par)
                && holds_delegate (cp_rights par)
+               (* D-28: the child narrows expiry and epoch *)
+               && (cp_expiry cur <=? cp_expiry par)
+               && (cp_epoch par <=? cp_epoch cur)
             then Some (inr par) else None
         end
     end.

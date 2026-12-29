@@ -23,6 +23,8 @@ impl ChainError {
             ChainError::IssuerBindingMismatch => "issuer pubkey does not correspond to parent subject identity",
             ChainError::AttenuationViolation => "attenuation violation: child rights exceed parent",
             ChainError::ParentLacksDelegate => "delegation chain parent lacks the delegate right",
+            ChainError::ExpiryWidening => "delegation chain child outlives its parent",
+            ChainError::EpochRegression => "delegation chain child epoch predates its parent",
             ChainError::DepthLimitExceeded => "delegation chain depth limit exceeded",
         }
     }

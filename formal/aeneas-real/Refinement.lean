@@ -299,7 +299,8 @@ theorem check_node_spec (rk : VK) (all : Bundle) (m now : Std.U64) (c : CP) :
               (if c.resource_hash ≠ q.resource_hash then false
                else if tcb.dag.issuer_key_id_pure c ≠ q.subject_id then false
                else if (c.rights.bv &&& ~~~q.rights.bv) ≠ 0 then false
-               else if (q.rights.bv &&& DELEGATE) = 0 then false
+               else if c.expiry.val > q.expiry.val then false
+               else if c.epoch.val < q.epoch.val then false
                else check (oracle rk) (all.val.map absP) m.val now.val (d + 1) (absP q)) := by
           intro d hd
           rw [check, dif_neg (show ¬ d > MAX_CHAIN_DEPTH by omega)]
@@ -318,13 +319,28 @@ theorem check_node_spec (rk : VK) (all : Bundle) (m now : Std.U64) (c : CP) :
                 simp [hr, hb, ha', hg', ha0, hg0]
               · have hg' : ¬ (q.rights.bv &&& DELEGATE = 0) := fun h => hg ((deleg_iff _).mpr h)
                 have hg0 : ¬ (q.rights.bv &&& DELEGATE = 0#64) := hg'
+                -- D-28: the child narrows expiry, then epoch
+                by_cases hxw : q.expiry.val < c.expiry.val
+                · have hxw' : c.expiry > q.expiry := hxw
+                  simp [hr, hb, ha, hg, u64_bne, hxw']
+                  intro d hd
+                  rw [model d hd]
+                  simp [hr, hb, ha', hg', ha0, hg0, hxw]
+                have hxw' : ¬ c.expiry > q.expiry := hxw
+                by_cases hen : c.epoch.val < q.epoch.val
+                · have hen' : c.epoch < q.epoch := hen
+                  simp [hr, hb, ha, hg, u64_bne, hxw', hen']
+                  intro d hd
+                  rw [model d hd]
+                  simp [hr, hb, ha', hg', ha0, hg0, hxw, hen]
+                have hen' : ¬ c.epoch < q.epoch := hen
                 have key : ∀ d, d ≤ MAX_CHAIN_DEPTH →
                     check (oracle rk) (all.val.map absP) m.val now.val d (absP c) =
                       check (oracle rk) (all.val.map absP) m.val now.val (d + 1) (absP q) := by
                   intro d hd
                   rw [model d hd]
-                  simp [hr, hb, ha', hg', ha0, hg0]
-                simp [hr, hb, ha, hg, u64_bne]
+                  simp [hr, hb, ha', hg', ha0, hg0, hxw, hen]
+                simp [hr, hb, ha, hg, u64_bne, hxw', hen']
                 first
                   | exact ⟨q, hget, key⟩
                   | (simp only [StepOk]; exact ⟨q, hget, key⟩)

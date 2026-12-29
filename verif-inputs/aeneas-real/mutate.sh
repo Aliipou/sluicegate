@@ -12,6 +12,8 @@ case "$1" in
   no_delegate)   apply 'if (parent.rights & RIGHT_DELEGATE) == 0 {' 'if false && (parent.rights & RIGHT_DELEGATE) == 0 {' ;;
   flip_atten)    apply '(current.rights & !parent.rights) != 0' '(parent.rights & !current.rights) != 0' ;;
   no_epoch)      apply 'if current.epoch < min_epoch {' 'if false && current.epoch < min_epoch {' ;;
+  no_expiry_narrow) apply 'if current.expiry > parent.expiry {' 'if false && current.expiry > parent.expiry {' ;;
+  no_epoch_narrow)  apply 'if current.epoch < parent.epoch {' 'if false && current.epoch < parent.epoch {' ;;
   no_leaf_check) apply 'if !content_hash_matches(leaf) {' 'if false && !content_hash_matches(leaf) {' ;;
   *) echo "unknown mutant $1"; exit 2 ;;
 esac

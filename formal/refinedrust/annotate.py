@@ -42,6 +42,8 @@ MUTANTS = {  # same five as the Aeneas track (verif-inputs/aeneas-real/mutate.sh
     "flip_atten": ("if (current.rights & !parent.rights) != 0 {", "if (parent.rights & !current.rights) != 0 {"),
     "no_epoch": ("if current.epoch < min_epoch {", "if false && current.epoch < min_epoch {"),
     "no_leaf_check": ("if !content_hash_matches(leaf) {", "if false && !content_hash_matches(leaf) {"),
+    "no_expiry_narrow": ("if current.expiry > parent.expiry {", "if false && current.expiry > parent.expiry {"),
+    "no_epoch_narrow": ("if current.epoch < parent.epoch {", "if false && current.epoch < parent.epoch {"),
 }
 
 

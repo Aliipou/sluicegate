@@ -9,6 +9,8 @@ OUT = os.environ.get("MUT_OUT", os.path.join(HERE, "mut"))
 MUTANTS = [
     ("no-expiry", "if current.expiry <= now {", "if false && current.expiry <= now {"),
     ("no-delegate-right", "if (parent.rights & RIGHT_DELEGATE) == 0 {", "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"),
+    ("d28-no-expiry-narrowing", "if current.expiry > parent.expiry {", "if false && current.expiry > parent.expiry {"),
+    ("d28-no-epoch-narrowing", "if current.epoch < parent.epoch {", "if false && current.epoch < parent.epoch {"),
     ("weaken-subset", "if (current.rights & !parent.rights) != 0 {", "if (current.rights & !parent.rights & !1u64) != 0 {"),
     ("no-attenuation", "if (current.rights & !parent.rights) != 0 {", "if false && (current.rights & !parent.rights) != 0 {"),
     ("no-epoch", "if current.epoch < min_epoch {", "if false && current.epoch < min_epoch {"),

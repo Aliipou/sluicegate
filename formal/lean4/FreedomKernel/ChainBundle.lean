@@ -66,6 +66,8 @@ def check (O : Oracle H R) (bundle : List (Proof H R)) (m now : Nat) (d : Nat) (
           else if O.pkHash c ≠ p.subject then false
           else if (c.rights &&& ~~~p.rights) ≠ 0 then false
           else if (p.rights &&& DELEGATE) = 0 then false
+          else if c.expiry > p.expiry then false   -- D-28
+          else if c.epoch < p.epoch then false     -- D-28
           else check O bundle m now (d + 1) p
 termination_by MAX_CHAIN_DEPTH + 1 - d
 
@@ -164,7 +166,9 @@ theorem check_eq_walk (O : Oracle H R) (enc : H → Nat) (henc : ∀ a b, enc a 
                   simp [hd, toNode, he, hx, hi, hs', hr, hr', hrec]
                   by_cases hb : O.pkHash c = p.subject <;>
                     by_cases ha : (c.rights &&& ~~~p.rights) = 0#64 <;>
-                    by_cases hg : (p.rights &&& DELEGATE) = 0#64 <;> simp [hb, ha, hg]
+                    by_cases hg : (p.rights &&& DELEGATE) = 0#64 <;>
+                    by_cases hxw : p.expiry < c.expiry <;>
+                    by_cases hen : c.epoch < p.epoch <;> simp [hb, ha, hg, hxw, hen]
                 · have hr' : enc c.resource ≠ enc p.resource := fun h' => hr (henc _ _ h')
                   simp [hd, toNode, he, hx, hi, hs', hr, hr']
 
@@ -218,6 +222,14 @@ theorem witness_deny_bad_sig :
 /-- RT31-1: the leaf's stored id is not its content hash (the parent's is): denied, whatever else holds. -/
 theorem witness_deny_leaf_relabel :
     chainOk { okOracle with contentOk := fun p => decide (p.proofHash ≠ 2) } [rootP, childP] 1 50 childP = false := by simp (config := {decide := true}) [chainOk, check, findParent, okOracle, rootP, childP, MAX_CHAIN_DEPTH, DELEGATE]
+
+/-- D-28: a child that outlives its parent is denied. -/
+theorem witness_deny_expiry_widening :
+    chainOk okOracle [rootP, { childP with expiry := 200 }] 1 50 { childP with expiry := 200 } = false := by simp (config := {decide := true}) [chainOk, check, findParent, okOracle, rootP, childP, MAX_CHAIN_DEPTH, DELEGATE]
+
+/-- D-28: a child from an older epoch than its parent is denied (even though it meets `min_epoch`). -/
+theorem witness_deny_epoch_regression :
+    chainOk okOracle [rootP, { childP with epoch := 1 }] 1 50 { childP with epoch := 1 } = false := by simp (config := {decide := true}) [chainOk, check, findParent, okOracle, rootP, childP, MAX_CHAIN_DEPTH, DELEGATE]
 
 /-- Child claims WRITE (bit 1) that the parent (READ|DELEGATE) lacks: the attenuation check denies. -/
 theorem witness_deny_attenuation :

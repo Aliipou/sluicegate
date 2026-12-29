@@ -71,6 +71,12 @@ jobs:
           - name: no-delegate-right
             from: "if (parent.rights & RIGHT_DELEGATE) == 0 {"
             to: "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"
+          - name: d28-no-expiry-narrowing
+            from: "if current.expiry > parent.expiry {"
+            to: "if false && current.expiry > parent.expiry {"
+          - name: d28-no-epoch-narrowing
+            from: "if current.epoch < parent.epoch {"
+            to: "if false && current.epoch < parent.epoch {"
           - name: weaken-subset
             from: "if (current.rights & !parent.rights) != 0 {"
             to: "if (current.rights & !parent.rights & !1u64) != 0 {"

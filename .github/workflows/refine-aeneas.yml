@@ -19,7 +19,7 @@ env:
   AENEAS_REV: 6aaefc2be07fd1dc53a4074c383c29b33ff369fb   # AeneasVerif/aeneas main, 2026-12-20
   UPSTREAM_DAG_REV: 80b28ed   # sluicegate main's dag.rs before the Aeneas-subset refactor (iter().find); info-only variant
   TARGET: authgate_kernel::tcb::dag::validate_chain
-  MUTANTS: no_expiry no_delegate flip_atten no_epoch no_leaf_check
+  MUTANTS: no_expiry no_delegate flip_atten no_epoch no_leaf_check no_expiry_narrow no_epoch_narrow
 
 jobs:
   extract-and-prove:

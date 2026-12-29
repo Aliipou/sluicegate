@@ -138,6 +138,10 @@ pub enum ChainError {
     IssuerBindingMismatch,
     AttenuationViolation,
     ParentLacksDelegate,
+    /// D-28: a child may not outlive its parent (`child.expiry <= parent.expiry`).
+    ExpiryWidening,
+    /// D-28: a child may not be from an older epoch than its parent (`child.epoch >= parent.epoch`).
+    EpochRegression,
     DepthLimitExceeded,
 }
 
@@ -230,6 +234,15 @@ fn check_node(
             // A parent may only delegate if it holds the delegate right itself.
             if (parent.rights & RIGHT_DELEGATE) == 0 {
                 return Err(ChainError::ParentLacksDelegate);
+            }
+
+            // D-28 (stricter shared chain semantics): a child narrows expiry and epoch as well as rights, so a
+            // delegation can never extend the lifetime of its parent nor reach back to an older epoch.
+            if current.expiry > parent.expiry {
+                return Err(ChainError::ExpiryWidening);
+            }
+            if current.epoch < parent.epoch {
+                return Err(ChainError::EpochRegression);
             }
 
             Ok(Step::Parent(pi))

@@ -66,6 +66,8 @@ def walk (m now : Nat) : Nat → List Node → Option (Node × Nat)
         else if n.bindsParent = false then none
         else if (n.rights &&& ~~~p.rights) ≠ 0 then none
         else if (p.rights &&& DELEGATE) = 0 then none
+        else if n.expiry > p.expiry then none   -- D-28: the child narrows expiry
+        else if n.epoch < p.epoch then none     -- D-28: ... and epoch
         else (walk m now (d + 1) rest).map (fun rh => (rh.1, rh.2 + 1))
 
 /-- Everything an accepted walk guarantees about its leaf and root. `now < expiry` (every node is unexpired; D-03:
@@ -101,7 +103,9 @@ theorem walk_sound (m now : Nat) : ∀ (chain : List Node) (d : Nat) (leaf : Nod
         split at hw; · simp at hw
         split at hw; · simp at hw
         split at hw; · simp at hw
-        rename_i hres hbind hrights hdel
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        rename_i hres hbind hrights hdel _ _
         cases hrec : walk m now (d + 1) (p :: ps) with
         | none => rw [hrec] at hw; simp at hw
         | some rh =>
@@ -120,6 +124,45 @@ theorem walk_sound (m now : Nat) : ∀ (chain : List Node) (d : Nat) (leaf : Nod
               rw [this]
               exact hdel
             · exact hpos (Nat.pos_of_ne_zero h2)
+
+/-- D-28: along an accepted walk the leaf never outlives the root grant and is never from an older epoch. -/
+theorem walk_narrows (m now : Nat) : ∀ (chain : List Node) (d : Nat) (leaf : Node)
+    (r : Node) (h : Nat), chain.head? = some leaf → walk m now d chain = some (r, h) →
+    leaf.expiry ≤ r.expiry ∧ r.epoch ≤ leaf.epoch := by
+  intro chain
+  induction chain with
+  | nil => intro d leaf r h hh; simp at hh
+  | cons n rest ih =>
+    intro d leaf r h hh hw
+    simp only [List.head?, Option.some.injEq] at hh
+    subst hh
+    unfold walk at hw
+    split at hw; · simp at hw
+    split at hw; · simp at hw
+    split at hw; · simp at hw
+    split at hw; · simp at hw
+    split at hw
+    · simp only [Option.some.injEq, Prod.mk.injEq] at hw
+      obtain ⟨rfl, rfl⟩ := hw
+      exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+    · split at hw
+      · simp at hw
+      · rename_i p ps
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        split at hw; · simp at hw
+        rename_i hxn hen
+        cases hrec : walk m now (d + 1) (p :: ps) with
+        | none => rw [hrec] at hw; simp at hw
+        | some rh =>
+          rw [hrec] at hw
+          simp only [Option.map, Option.some.injEq, Prod.mk.injEq] at hw
+          obtain ⟨rfl, rfl⟩ := hw
+          obtain ⟨h1, h2⟩ := ih (d + 1) p rh.1 rh.2 rfl hrec
+          exact ⟨by omega, by omega⟩
 
 /-- From the leaf (d = 0): at most 16 hops, i.e. 17 nodes. -/
 theorem walk_hops (m now : Nat) (n : Node) (rest : List Node) (r : Node) (h : Nat)

@@ -38,6 +38,15 @@ Tags (16 bytes each, pairwise distinct): `SG2/cap.signing.`, `SG2/cap.content.`,
   - It is not keyed. A key would need a secret shared by the adapter, which computes the hash, and the kernel. The
     adapter is untrusted, so a key would add no security. The hash is a tamper-evidence check between adapter and
     kernel, not an authenticator.
+- **D-28: stricter chain semantics.**
+  - Every delegation hop now narrows expiry (`child.expiry <= parent.expiry`, error `ExpiryWidening`) and epoch
+    (`child.epoch >= parent.epoch`, error `EpochRegression`), as well as rights.
+  - The bound is stated in links: `MAX_CHAIN_DEPTH = 16` links, i.e. 17 nodes. That was already the behaviour; it is
+    now pinned by a test.
+  - The same narrowing is in the Verus `hop_ok`, the Lean `walk` and `ChainBundle.check` (new theorem `walk_narrows`
+    and two deny witnesses), the Aeneas refinement and the RefinedRust `check_node` spec.
+  - **OPEN:** resource-set coverage. Resources are still single 32-byte hashes, compared for equality. That is the
+    singleton case of D-28's coverage model; set coverage needs a wire and model change and is not done here.
 - **D-29: consent trust anchor** (port of 1a9b9ee). Before, `verify_consent` checked only that some key signed: the
   key is embedded in the record, so anyone could mint a keypair and consent for themselves. A consent now also needs
   `consent_grantor_authorised`:

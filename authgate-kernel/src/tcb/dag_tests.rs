@@ -418,9 +418,69 @@ fn chain(
 
 #[test]
 fn expired_parent_rejected_even_when_child_is_unexpired() {
+    // D-28: an unexpired child under an expired parent necessarily outlives it, so the hop check now refuses it
+    // first (ExpiryWidening). The per-node expiry check of the parent stays as defence in depth: see below, where the
+    // child does not outlive the parent and the parent itself is expired at `now`.
     let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW - 1, u64::MAX);
     let r = validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW);
+    assert_eq!(r, Err(ChainError::ExpiryWidening));
+}
+
+#[test]
+fn expired_parent_rejected_when_child_expires_with_it() {
+    // child.expiry == parent.expiry == NOW: the child is expired too, so the walk stops at the child.
+    let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW, NOW);
+    let r = validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW);
     assert_eq!(r, Err(ChainError::Expired));
+}
+
+// ---- D-28: a child narrows expiry and epoch as well as rights ----
+
+#[test]
+fn d28_child_may_not_outlive_its_parent() {
+    let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW + 10, NOW + 11);
+    let r = validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW);
+    assert_eq!(r, Err(ChainError::ExpiryWidening));
+}
+
+#[test]
+fn d28_child_expiring_with_its_parent_is_accepted() {
+    // boundary: equal expiry is narrowing (<=), so accepted
+    let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW + 10, NOW + 10);
+    assert_eq!(validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW), Ok(()));
+    let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW + 10, NOW + 9);
+    assert_eq!(validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW), Ok(()));
+}
+
+fn epoch_chain(parent_epoch: u64, child_epoch: u64) -> (CapabilityProof, CapabilityProof, ed25519_dalek::VerifyingKey) {
+    let root_sk = SigningKey::generate(&mut OsRng);
+    let delegator_sk = SigningKey::generate(&mut OsRng);
+    let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, u64::MAX, parent_epoch);
+    let child = make_delegated_proof(&delegator_sk, &parent, [9u8; 32], RESOURCE, RIGHT_READ, u64::MAX, child_epoch);
+    (parent, child, root_sk.verifying_key())
+}
+
+#[test]
+fn d28_child_may_not_be_from_an_older_epoch_than_its_parent() {
+    // both meet min_epoch = 1, but the child (epoch 1) predates its parent (epoch 2)
+    let (parent, child, vk) = epoch_chain(2, 1);
+    let r = validate_chain(&child, &vec![parent, child.clone()], &vk, 1, NOW);
+    assert_eq!(r, Err(ChainError::EpochRegression));
+}
+
+#[test]
+fn d28_child_in_the_same_or_a_newer_epoch_is_accepted() {
+    let (parent, child, vk) = epoch_chain(2, 2);
+    assert_eq!(validate_chain(&child, &vec![parent, child.clone()], &vk, 1, NOW), Ok(()));
+    let (parent, child, vk) = epoch_chain(2, 3);
+    assert_eq!(validate_chain(&child, &vec![parent, child.clone()], &vk, 1, NOW), Ok(()));
+}
+
+#[test]
+fn d28_chain_bound_is_sixteen_links() {
+    // D-28 states the bound in links: MAX_CHAIN_DEPTH = 16 delegation links = 17 nodes (the 17/18-node boundary is
+    // tested by the depth tests; this pins the constant to the decision).
+    assert_eq!(MAX_CHAIN_DEPTH, 16);
 }
 
 #[test]
@@ -487,6 +547,8 @@ fn chain_error_text() {
         (IssuerBindingMismatch, "issuer pubkey does not correspond to parent subject identity"),
         (AttenuationViolation, "attenuation violation: child rights exceed parent"),
         (ParentLacksDelegate, "delegation chain parent lacks the delegate right"),
+        (ExpiryWidening, "delegation chain child outlives its parent"),
+        (EpochRegression, "delegation chain child epoch predates its parent"),
         (DepthLimitExceeded, "delegation chain depth limit exceeded"),
     ];
     let mut seen = std::collections::BTreeSet::new();

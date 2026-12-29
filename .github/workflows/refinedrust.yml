@@ -154,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mutant: [no_expiry, no_delegate, flip_atten, no_epoch, no_leaf_check]
+        mutant: [no_expiry, no_delegate, flip_atten, no_epoch, no_leaf_check, no_expiry_narrow, no_epoch_narrow]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch RefinedRust at the pinned commit

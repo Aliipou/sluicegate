@@ -139,6 +139,14 @@ fn validate_chain_reference(
                     return Err("delegation chain parent lacks the delegate right");
                 }
 
+                // D-28 (lead/owner decision 2026-12-29): the reference adopts the stricter narrowing too.
+                if current.expiry > parent.expiry {
+                    return Err("delegation chain child outlives its parent");
+                }
+                if current.epoch < parent.epoch {
+                    return Err("delegation chain child epoch predates its parent");
+                }
+
                 current = parent;
             }
         }
@@ -197,7 +205,9 @@ fn scenario(rng: &mut Rng) -> (CapabilityProof, Vec<CapabilityProof>, ed25519_da
         let rights = if clean || rng.chance(80) { parent.rights & pick_rights(rng) } else { pick_rights(rng) };
         let res = if !clean && rng.chance(5) { [0x03; 32] } else { resource };
         let mut c = make_delegated_proof(&keys[signer], &parent, subject_id_of(&keys[next_holder]), res, rights,
-            if !clean && rng.chance(8) { NOW - 1 } else { NOW + rng.below(3) }, if clean { 2 } else { rng.below(3) });
+            // D-28: clean chains narrow (child expiry = parent expiry); perturbed ones may widen
+            if clean { parent.expiry } else if rng.chance(8) { NOW - 1 } else { NOW + rng.below(3) },
+            if clean { 2 } else { rng.below(3) });
         if !clean && rng.chance(4) { c.signature[1] ^= 1; rehash(&mut c); }
         if !clean && rng.chance(3) { c.issuer_pubkey = malformed_key(); rehash(&mut c); }
         chain.push(c);
@@ -239,7 +249,8 @@ fn aeneas_subset_rewrite_is_behaviour_equivalent_to_the_original() {
                    "intermediate signature verification failed", "root signature verification failed",
                    "delegation chain node epoch predates minimum required epoch",
                    "issuer pubkey does not correspond to parent subject identity",
-                   "delegation chain resource mismatch", "leaf proof_hash does not match its content"] {
+                   "delegation chain resource mismatch", "leaf proof_hash does not match its content",
+                   "delegation chain child outlives its parent", "delegation chain child epoch predates its parent"] {
         assert!(err.get(reason).copied().unwrap_or(0) > 0, "reason never produced: {reason}; got {err:?}");
     }
     eprintln!("equivalence: {ok} accepted, rejections {err:?}");

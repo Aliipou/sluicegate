@@ -42,6 +42,13 @@ MUTANTS = [
     ("expiry_inclusive", "src/tcb/engine.rs",
      "        if cap.expiry <= now {\n",
      "        if cap.expiry < now {\n"),
+    # D-28: a child no longer has to narrow expiry / epoch
+    ("d28_no_expiry_narrowing", "src/tcb/dag.rs",
+     "            if current.expiry > parent.expiry {\n",
+     "            if false && current.expiry > parent.expiry {\n"),
+    ("d28_no_epoch_narrowing", "src/tcb/dag.rs",
+     "            if current.epoch < parent.epoch {\n",
+     "            if false && current.epoch < parent.epoch {\n"),
     # D-29 consent trust anchor (port of 1a9b9ee): each guard of consent_grantor_authorised removed in turn
     ("consent_no_anchor", "src/tcb/engine.rs",
      "            if !consent_grantor_authorised(c, action, root_key, min_epoch, now) {\n",

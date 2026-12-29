@@ -89,12 +89,15 @@ pub open spec fn parent_hash_of(i: IssuerRef) -> [u8; 32] {
     }
 }
 
-/// Per-hop conditions child `c` -> parent `p`: same resource, AT-5.1 binding, attenuation, delegate right.
+/// Per-hop conditions child `c` -> parent `p`: same resource, AT-5.1 binding, attenuation, delegate right, and
+/// (D-28) the child narrows expiry and epoch.
 pub open spec fn hop_ok(c: CapabilityProof, p: CapabilityProof) -> bool {
     &&& p.resource_hash =~= c.resource_hash
     &&& spec_issuer_key_id(c) =~= p.subject_id
     &&& rights_subset(c.rights, p.rights)
     &&& holds_delegate(p.rights)
+    &&& c.expiry <= p.expiry
+    &&& p.epoch <= c.epoch
 }
 
 /// One delegation hop child `c` -> parent `p` (everything except freshness).
