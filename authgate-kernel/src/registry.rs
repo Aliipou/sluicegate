@@ -31,6 +31,11 @@ pub struct ClaimEntry {
     pub can_delegate: bool,
     pub confidence: f64,
     pub expires_at: Option<f64>,
+    /// Registry-assigned identity of this claim (unique within one registry).
+    pub id: u64,
+    /// The delegator's claim this one was derived from (`None` for a direct grant).
+    /// `revoke_cascading` follows these edges (D-24).
+    pub parent: Option<u64>,
 }
 
 impl ClaimEntry {
@@ -117,6 +122,18 @@ fn entity_from_key(py: Python<'_>, key: &EntityKey) -> Entity {
     Entity::new(py, key.name.clone(), kind, None)
 }
 
+fn fire_conflict_hook(
+    py: Python<'_>,
+    conflict: Option<ConflictEntry>,
+    hook: Option<PyObject>,
+) -> PyResult<()> {
+    if let (Some(conflict_entry), Some(hook)) = (conflict, hook) {
+        let obj = Py::new(py, ConflictRecord { inner: conflict_entry })?;
+        hook.call1(py, (obj,))?;
+    }
+    Ok(())
+}
+
 /// Leak a String to get &'static str — only used for the small set of
 /// known ResourceType values that are already compile-time constants.
 fn leak_str(s: &str) -> &'static str {
@@ -143,6 +160,8 @@ pub struct RegistryInner {
     pub conflicts: Vec<ConflictEntry>,
     pub conflict_hook: Option<PyObject>,
     pub frozen: bool,
+    /// Next value for `ClaimEntry::id`.
+    pub next_claim_id: u64,
 }
 
 impl RegistryInner {
@@ -153,7 +172,95 @@ impl RegistryInner {
             conflicts: Vec::new(),
             conflict_hook: None,
             frozen: false,
+            next_claim_id: 0,
         }
+    }
+
+    /// Assign the next claim id. Ids are never reused within a registry.
+    fn alloc_claim_id(&mut self) -> u64 {
+        let id = self.next_claim_id;
+        self.next_claim_id = self.next_claim_id.saturating_add(1);
+        id
+    }
+
+    /// Insert a direct grant (no delegator). Returns the claim's id and any conflict.
+    pub fn insert_claim(&mut self, mut entry: ClaimEntry) -> (u64, Option<ConflictEntry>) {
+        entry.id = self.alloc_claim_id();
+        entry.parent = None;
+        self.push_claim(entry)
+    }
+
+    fn push_claim(&mut self, entry: ClaimEntry) -> (u64, Option<ConflictEntry>) {
+        let id = entry.id;
+        let conflict = self.detect_conflict(&entry);
+        if let Some(ref c) = conflict {
+            self.conflicts.push(c.clone());
+        }
+        self.claims.push(entry);
+        (id, conflict)
+    }
+
+    /// Delegate `entry` (holder = delegatee) from `delegator` under attenuation:
+    /// the delegator must hold a valid, delegatable claim on the same resource, and
+    /// the new claim may not exceed that claim's rights or confidence. The new claim
+    /// records the delegator's claim it was derived from, so revoking the delegator
+    /// cascades to it (D-24). Returns the new claim's id and any conflict.
+    pub fn delegate_claim(
+        &mut self,
+        mut entry: ClaimEntry,
+        delegator: &EntityKey,
+    ) -> Result<(u64, Option<ConflictEntry>), String> {
+        // Best delegatable claim of the delegator on this resource (highest confidence;
+        // the fold avoids partial_cmp on f64).
+        let mut best: Option<&ClaimEntry> = None;
+        for c in self.claims.iter().filter(|c| {
+            &c.holder == delegator && c.resource == entry.resource && c.can_delegate && c.is_valid()
+        }) {
+            let better = match best {
+                None => true,
+                Some(b) => c.confidence > b.confidence,
+            };
+            if better {
+                best = Some(c);
+            }
+        }
+        let Some(parent) = best else {
+            return Err(format!(
+                "Attenuation violation: {} holds no valid delegatable claim on {}:{}. \
+                 Cannot delegate to {}.",
+                delegator.name, entry.resource.rtype, entry.resource.name, entry.holder.name,
+            ));
+        };
+        let (r, w, d, conf, parent_id) =
+            (parent.can_read, parent.can_write, parent.can_delegate, parent.confidence, parent.id);
+        let res = &entry.resource;
+        if entry.can_read && !r {
+            return Err(format!(
+                "Attenuation: {} cannot delegate read on {}:{} (delegator lacks read).",
+                delegator.name, res.rtype, res.name,
+            ));
+        }
+        if entry.can_write && !w {
+            return Err(format!(
+                "Attenuation: {} cannot delegate write on {}:{} (delegator lacks write).",
+                delegator.name, res.rtype, res.name,
+            ));
+        }
+        if entry.can_delegate && !d {
+            return Err(format!(
+                "Attenuation: {} cannot sub-delegate {}:{} (delegator lacks delegate).",
+                delegator.name, res.rtype, res.name,
+            ));
+        }
+        if entry.confidence > conf + 1e-9 {
+            return Err(format!(
+                "Attenuation: confidence {:.2} exceeds {}'s {:.2} on {}:{}.",
+                entry.confidence, delegator.name, conf, res.rtype, res.name,
+            ));
+        }
+        entry.id = self.alloc_claim_id();
+        entry.parent = Some(parent_id);
+        Ok(self.push_claim(entry))
     }
 
     fn detect_conflict(&self, new: &ClaimEntry) -> Option<ConflictEntry> {
@@ -225,28 +332,34 @@ impl RegistryInner {
         before - self.claims.len()
     }
 
-    /// Cascading revocation: revoke `holder`'s claims AND all claims that
-    /// were delegated by `holder` (recursively).
+    /// Cascading revocation: revoke `holder`'s claims AND every claim derived from
+    /// them by delegation, transitively (D-24).
     ///
-    /// This is the correct semantics for when a principal's authority is revoked:
-    /// anything they delegated downstream must also be revoked.
+    /// Each delegated claim records the delegator's claim it came from
+    /// (`ClaimEntry::parent`). Starting from all claims held by `holder`, the
+    /// worklist grows with every claim whose parent is already revoked, until no
+    /// new claim is found. A delegatee's claims that do NOT derive from `holder`
+    /// (independent grants) are kept.
     ///
     /// Returns the total number of claims revoked.
     pub fn revoke_cascading(&mut self, holder_name: &str) -> usize {
-        let mut revoked_total = 0;
-        let mut to_revoke: Vec<String> = vec![holder_name.to_string()];
-
-        // Collect all downstream delegatees (breadth-first)
-        // We track who delegated to whom via delegation_depth and holder chain.
-        // Since we don't store "delegated_by" in ClaimEntry today, cascading
-        // revocation conservatively removes all claims where confidence <= delegator's
-        // best confidence (a proxy for delegation chain membership).
-        // TODO: store explicit delegation_chain in ClaimEntry for precise cascading.
-        while let Some(current) = to_revoke.pop() {
-            let n = self.revoke_all(&current);
-            revoked_total += n;
+        let mut revoked: std::collections::HashSet<u64> = self
+            .claims
+            .iter()
+            .filter(|c| c.holder.name == holder_name)
+            .map(|c| c.id)
+            .collect();
+        let mut worklist: Vec<u64> = revoked.iter().copied().collect();
+        while let Some(parent_id) = worklist.pop() {
+            for c in &self.claims {
+                if c.parent == Some(parent_id) && revoked.insert(c.id) {
+                    worklist.push(c.id);
+                }
+            }
         }
-        revoked_total
+        let before = self.claims.len();
+        self.claims.retain(|c| !revoked.contains(&c.id));
+        before - self.claims.len()
     }
 
     /// Expire all claims whose expires_at has passed.
@@ -306,6 +419,7 @@ impl OwnershipRegistry {
         snapshot.claims = inner.claims.clone();
         snapshot.machine_owners = inner.machine_owners.clone();
         snapshot.conflicts = inner.conflicts.clone();
+        snapshot.next_claim_id = inner.next_claim_id;
         snapshot.frozen = true;
         Ok(OwnershipRegistry { inner: Mutex::new(snapshot) })
     }
@@ -328,25 +442,17 @@ impl OwnershipRegistry {
             can_delegate: claim.can_delegate,
             confidence: claim.confidence,
             expires_at: claim.expires_at,
+            id: 0,
+            parent: None,
         };
 
         let (conflict, hook) = {
             let mut inner = self.inner.lock()
                 .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("kernel lock poisoned"))?;
-            let conflict = inner.detect_conflict(&entry);
-            if let Some(ref c) = conflict {
-                inner.conflicts.push(c.clone());
-            }
-            inner.claims.push(entry);
+            let (_, conflict) = inner.insert_claim(entry);
             (conflict, inner.conflict_hook.as_ref().map(|h| h.clone_ref(py)))
         };
-
-        if let (Some(conflict_entry), Some(hook)) = (conflict, hook) {
-            let record = ConflictRecord { inner: conflict_entry };
-            let obj = Py::new(py, record)?;
-            hook.call1(py, (obj,))?;
-        }
-        Ok(())
+        fire_conflict_hook(py, conflict, hook)
     }
 
     pub fn register_machine(
@@ -419,77 +525,26 @@ impl OwnershipRegistry {
             ));
         }
         let delegator_key = entity_to_key(&delegated_by);
-        let resource_key = resource_to_key(&claim.resource);
-
-        let (best_read, best_write, best_delegate, best_conf) = {
-            let inner = self.inner.lock()
-                .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("kernel lock poisoned"))?;
-            let candidates: Vec<&ClaimEntry> = inner
-                .claims
-                .iter()
-                .filter(|c| {
-                    c.holder == delegator_key
-                        && c.resource == resource_key
-                        && c.can_delegate
-                        && c.is_valid()
-                })
-                .collect();
-
-            if candidates.is_empty() {
-                return Err(pyo3::exceptions::PyPermissionError::new_err(format!(
-                    "Attenuation violation: {} holds no valid delegatable claim on {}:{}. \
-                     Cannot delegate to {}.",
-                    delegated_by.name,
-                    resource_key.rtype,
-                    resource_key.name,
-                    claim.holder.name,
-                )));
-            }
-
-            // fold avoids unwrap on partial_cmp (NaN safety) and on Option from max_by.
-            let mut best_r = false;
-            let mut best_w = false;
-            let mut best_d = false;
-            let mut best_c = f64::NEG_INFINITY;
-            for c in &candidates {
-                if c.confidence > best_c {
-                    best_c = c.confidence;
-                    best_r = c.can_read;
-                    best_w = c.can_write;
-                    best_d = c.can_delegate;
-                }
-            }
-            (best_r, best_w, best_d, best_c)
+        let entry = ClaimEntry {
+            holder: entity_to_key(&claim.holder),
+            resource: resource_to_key(&claim.resource),
+            can_read: claim.can_read,
+            can_write: claim.can_write,
+            can_delegate: claim.can_delegate,
+            confidence: claim.confidence,
+            expires_at: claim.expires_at,
+            id: 0,
+            parent: None,
         };
-
-        if claim.can_read && !best_read {
-            return Err(pyo3::exceptions::PyPermissionError::new_err(format!(
-                "Attenuation: {} cannot delegate read on {}:{} (delegator lacks read).",
-                delegated_by.name, resource_key.rtype, resource_key.name,
-            )));
-        }
-        if claim.can_write && !best_write {
-            return Err(pyo3::exceptions::PyPermissionError::new_err(format!(
-                "Attenuation: {} cannot delegate write on {}:{} (delegator lacks write).",
-                delegated_by.name, resource_key.rtype, resource_key.name,
-            )));
-        }
-        if claim.can_delegate && !best_delegate {
-            return Err(pyo3::exceptions::PyPermissionError::new_err(format!(
-                "Attenuation: {} cannot sub-delegate {}:{} (delegator lacks delegate).",
-                delegated_by.name, resource_key.rtype, resource_key.name,
-            )));
-        }
-        if claim.confidence > best_conf + 1e-9 {
-            return Err(pyo3::exceptions::PyPermissionError::new_err(format!(
-                "Attenuation: confidence {:.2} exceeds {}'s {:.2} on {}:{}.",
-                claim.confidence, delegated_by.name, best_conf,
-                resource_key.rtype, resource_key.name,
-            )));
-        }
-
-        // All checks passed — add the claim (with conflict detection, same as add_claim)
-        self.add_claim(py, claim)
+        let (conflict, hook) = {
+            let mut inner = self.inner.lock()
+                .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("kernel lock poisoned"))?;
+            let (_, conflict) = inner
+                .delegate_claim(entry, &delegator_key)
+                .map_err(pyo3::exceptions::PyPermissionError::new_err)?;
+            (conflict, inner.conflict_hook.as_ref().map(|h| h.clone_ref(py)))
+        };
+        fire_conflict_hook(py, conflict, hook)
     }
 
     pub fn open_conflicts(&self, py: Python<'_>) -> PyResult<Vec<PyObject>> {
@@ -552,3 +607,7 @@ impl OwnershipRegistry {
         Ok(self.inner.lock().map_err(|_| pyo3::exceptions::PyRuntimeError::new_err("lock poisoned"))?.expire_stale())
     }
 }
+
+#[cfg(test)]
+#[path = "registry_tests.rs"]
+mod tests;
