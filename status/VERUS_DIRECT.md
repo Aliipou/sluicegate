@@ -420,3 +420,12 @@ unchanged: the contract is still `r is Ok <==> chain_valid(..)`.
 | `mutants.py` (11 old + `proof-at-first`) | **12/12 killed** (`21 verified, 1 errors`, postcondition not satisfied) | locally |
 | `cargo test --lib --no-default-features` | **318 passed, 0 failed** (adds `chain_error_text`) | locally, 1.96.0-gnu |
 | Real-crate run (`verus-dag.yml`, 10 CI mutants incl. `proof-at-first`) | NOT RUN: push to GitHub is blocked (403) | CI |
+
+## D-03 / D-27 update (2026-12-29, protocol v2)
+- **D-03: expiry is exclusive.** `node_fresh` is now `expiry > now && epoch >= min_epoch`, and `dag.rs` denies when
+  `current.expiry <= now`.
+  - `lemma_non_vacuous` now gives a permit at 999 and a deny at 1000 for a leaf with `expiry == 1000`.
+  - Mutants: `no-expiry` names the new text. `expiry-boundary` now plants the old inclusive check (`<= now` becomes
+    `< now`).
+- **D-27: sig_alg.** The algorithm id is checked in Layer 0 of `engine.rs`, not in `validate_chain`, so this proof's
+  statement is unchanged.

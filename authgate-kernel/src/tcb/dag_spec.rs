@@ -369,7 +369,7 @@ pub proof fn lemma_walk_ok_iff_chain_valid(
 }
 
 /// Non-vacuity: the specification is satisfiable. A one-node root-issued chain whose crypto checks pass IS valid
-/// (so `validate_chain` returns Ok on it); the same chain one second past its expiry, or with a relabelled
+/// (so `validate_chain` returns Ok on it) one tick before its expiry; the same chain AT its expiry (D-03), or with a relabelled
 /// proof_hash, is not.
 pub proof fn lemma_non_vacuous(leaf: CapabilityProof, all: Seq<CapabilityProof>, root_key: VerifyingKey)
     requires
@@ -379,15 +379,15 @@ pub proof fn lemma_non_vacuous(leaf: CapabilityProof, all: Seq<CapabilityProof>,
         spec_root_sig_ok(root_key, leaf),
         spec_content_hash_ok(leaf),
     ensures
-        chain_valid(leaf, all, root_key, 1, 1000),
-        !chain_valid(leaf, all, root_key, 1, 1001),
+        chain_valid(leaf, all, root_key, 1, 999),
+        !chain_valid(leaf, all, root_key, 1, 1000),
         forall|bad: CapabilityProof|
             bad.proof_hash != leaf.proof_hash && bad == (CapabilityProof { proof_hash: bad.proof_hash, ..leaf })
-                && !spec_content_hash_ok(bad) ==> !#[trigger] chain_valid(bad, all, root_key, 1, 1000),
+                && !spec_content_hash_ok(bad) ==> !#[trigger] chain_valid(bad, all, root_key, 1, 999),
 {
     reveal_with_fuel(walk_ok, 2);
+    lemma_walk_ok_iff_chain_valid(leaf, all, root_key, 1, 999);
     lemma_walk_ok_iff_chain_valid(leaf, all, root_key, 1, 1000);
-    lemma_walk_ok_iff_chain_valid(leaf, all, root_key, 1, 1001);
 }
 
 } // verus!
