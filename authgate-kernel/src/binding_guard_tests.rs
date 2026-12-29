@@ -1,13 +1,13 @@
 //! D-20 / D-25 structural guards on the shipped binding surface (PyO3, C ABI, wasm).
 //! They read the binding sources, so they fail as soon as a binding goes back to the
 //! legacy claims engine, an unsigned export reappears, or a C symbol drifts from the
-//! header / Go binding.
+//! header. They read files inside this crate only (cargo-mutants copies just the crate);
+//! the Go binding <-> header check is tests/test_c_abi_go_symbols.py at the repo root.
 
 const LIB: &str = include_str!("lib.rs");
 const FFI: &str = include_str!("ffi.rs");
 const WASM: &str = include_str!("wasm.rs");
 const HEADER: &str = include_str!("../include/freedom_kernel.h");
-const GO: &str = include_str!("../../authgate-kernel-go/pkg/freedomkernel/verify.go");
 
 /// Source without `//` comment lines (doc comments may mention old names).
 fn code(src: &str) -> String {
@@ -54,7 +54,7 @@ fn header_functions() -> Vec<String> {
 }
 
 #[test]
-fn d25_c_abi_symbols_match_header_and_go_binding() {
+fn d25_c_abi_symbols_match_header() {
     let declared = header_functions();
     assert!(declared.contains(&"freedom_kernel_verify".to_string()));
     for name in &declared {
@@ -64,11 +64,5 @@ fn d25_c_abi_symbols_match_header_and_go_binding() {
     for line in FFI.lines().filter(|l| l.contains("extern \"C\" fn ")) {
         let name = line.split("fn ").nth(1).and_then(|r| r.split('(').next()).unwrap_or("").trim();
         assert!(declared.iter().any(|d| d == name), "ffi.rs exports {name}, missing from the header");
-    }
-    for part in GO.split("C.").skip(1) {
-        let name: String = part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-        if name.starts_with("freedom_kernel_") {
-            assert!(declared.contains(&name), "Go calls {name}, which the header does not declare");
-        }
     }
 }
