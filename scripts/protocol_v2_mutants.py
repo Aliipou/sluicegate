@@ -85,7 +85,10 @@ def main():
     rc, res, out = run_tests(extra)
     print(f"base: exit {rc}, result {res}")
     if rc != 0 or not res or res[1] != 0:
-        print(out[-3000:])
+        # name the failing tests and show their panics (stdout comes before stderr, so a plain tail would hide them)
+        print("failing:", ", ".join(re.findall(r"^test (\S+) \.\.\. FAILED", out, flags=re.M)))
+        i = out.find("failures:")
+        print(out[i:i + 6000] if i >= 0 else out[-3000:])
         print("BASE FAILED: mutants not evaluated")
         return 1
     killed = 0
