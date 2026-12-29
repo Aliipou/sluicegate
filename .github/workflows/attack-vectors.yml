@@ -1,0 +1,91 @@
+name: Attack vectors (Rust kernel)
+
+# authgate-kernel/tests/attack_vectors.rs runs the attack scenarios of the old Python harness
+# against the kernel that ships.
+#   vectors      the committed vectors and corpus, exact deny reasons
+#   old-vs-new   3000 fresh requests: the old Python model decides, the Rust kernel must agree;
+#                the same file with every verdict inverted must fail
+#   planted      each bug of scripts/mutants/planted.tsv must be caught by the vectors
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  vectors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - working-directory: authgate-kernel
+        run: cargo test --locked --no-default-features --test attack_vectors -- --nocapture
+
+  old-vs-new:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SEED: ${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - name: The old model agrees with the committed files; no old test is missing from the list
+        run: |
+          v=authgate-kernel/tests/vectors
+          python3 attack_harness/vector_differential.py --legacy $v/attack_vectors.json \
+            --check $v/attack_vectors.json --check $v/attack_corpus.json
+      - name: Fresh requests, decided by the old model, through the Rust kernel
+        run: |
+          python3 attack_harness/vector_differential.py --emit 3000 --seed "$SEED" --out "$RUNNER_TEMP/fresh.json"
+          cd authgate-kernel
+          ATTACK_SAMPLES="$RUNNER_TEMP/fresh.json" cargo test --locked --no-default-features \
+            --test attack_vectors sampled -- --nocapture | tee "$RUNNER_TEMP/fresh.log"
+          grep -q "3000 sampled decisions, 0 mismatches" "$RUNNER_TEMP/fresh.log"
+      - name: Self-test - inverted verdicts must all be reported
+        run: |
+          python3 attack_harness/vector_differential.py --emit 3000 --seed "$SEED" --flip --out "$RUNNER_TEMP/flip.json"
+          cd authgate-kernel
+          set +e
+          ATTACK_SAMPLES="$RUNNER_TEMP/flip.json" cargo test --locked --no-default-features \
+            --test attack_vectors sampled -- --nocapture >"$RUNNER_TEMP/flip.log" 2>&1
+          rc=$?
+          set -e
+          test "$rc" -ne 0
+          grep "3000 sampled decisions, 3000 mismatches" "$RUNNER_TEMP/flip.log"
+
+  planted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@9bdad043e88c75890e36ad3bbc8d27f0090dd609
+        with:
+          workspaces: authgate-kernel
+      - run: bash scripts/mutants/planted.sh "$RUNNER_TEMP/planted" "${{ matrix.shard }}/4"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: planted-${{ matrix.shard }}
+          path: ${{ runner.temp }}/planted/*

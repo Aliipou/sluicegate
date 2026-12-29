@@ -1,0 +1,44 @@
+# Bugs planted in the kernel by scripts/mutants/planted.sh, one per line, tab separated:
+# id, file under authgate-kernel/, text to find (must occur exactly once), replacement,
+# then the same bug in the old model attack_harness/simulation/engine.py, or - if it has no such rule.
+binding.skip	src/tcb/engine.rs	if !action.verify_binding() {	if false {	if computed != action_binding_hash:	if False:
+empty.skip	src/tcb/engine.rs	if action.capability_proofs.is_empty() {	if false {	if not caps:	if False:
+subject.any	src/tcb/engine.rs	.filter(|c| c.subject_id == action.actor_id)	.filter(|_| true)	if cap.get("subject_id") != actor_id:	if False:
+subject.none_ok	src/tcb/engine.rs	if !found_actor_cap {	if false {	if not found_actor_cap:	if False:
+resource.skip	src/tcb/engine.rs	if cap.resource_hash != action.resource_hash {	if false {	if cap.get("resource_hash") != resource_hash:	if False:
+expiry.off_by_one	src/tcb/engine.rs	if cap.expiry < now {	if cap.expiry <= now {	if cap.get("expiry", 9999) < now:	if cap.get("expiry", 9999) <= now:
+expiry.skip	src/tcb/engine.rs	if cap.expiry < now {	if false {	if cap.get("expiry", 9999) < now:	if False:
+epoch.off_by_one	src/tcb/engine.rs	if cap.epoch < action.min_epoch {	if cap.epoch <= action.min_epoch {	if cap.get("epoch", 0) < min_epoch:	if cap.get("epoch", 0) <= min_epoch:
+epoch.skip	src/tcb/engine.rs	if cap.epoch < action.min_epoch {	if false {	if cap.get("epoch", 0) < min_epoch:	if False:
+rights.skip	src/tcb/engine.rs	if (cap.rights & action.required_rights) != action.required_rights {	if false {	if (cap.get("rights", 0) & required_rights) != required_rights:	if False:
+rights.any_bit	src/tcb/engine.rs	if (cap.rights & action.required_rights) != action.required_rights {	if action.required_rights != 0 && (cap.rights & action.required_rights) == 0 {	if (cap.get("rights", 0) & required_rights) != required_rights:	if required_rights and (cap.get("rights", 0) & required_rights) == 0:
+revocation.skip	src/tcb/engine.rs	if any_cap_revoked(	if false && any_cap_revoked(	for rev in (revocations or []):	for rev in []:
+revocation.forged_accepted	src/tcb/engine.rs	.filter(|r| verify_revocation_sig(r, root_key))	.filter(|_| true)	if not rev.get("sig_valid", False):	if False:
+chain.leaf_hash.skip	src/tcb/dag.rs	if !content_hash_matches(leaf) {	if false {	-	-
+chain.parent_hash.skip	src/tcb/dag.rs	 && content_hash_matches(p))	)	-	-
+chain.epoch.off_by_one	src/tcb/dag.rs	if current.epoch < min_epoch {	if current.epoch <= min_epoch {	if parent_epoch < min_epoch:	if parent_epoch <= min_epoch:
+chain.epoch.skip	src/tcb/dag.rs	if current.epoch < min_epoch {	if false {	if parent_epoch < min_epoch:	if False:
+chain.epoch.first_link_only	src/tcb/dag.rs	if current.epoch < min_epoch {	if depth <= 2 && current.epoch < min_epoch {	-	-
+chain.expiry.off_by_one	src/tcb/dag.rs	if current.expiry < now {	if current.expiry <= now {	-	-
+chain.expiry.skip	src/tcb/dag.rs	if current.expiry < now {	if false {	-	-
+chain.root_sig.skip	src/tcb/dag.rs	.map_err(|_| "root signature verification failed")?;	.ok();	if not cap.get("sig_valid", True):	if False:
+chain.intermediate_sig.skip	src/tcb/dag.rs	.map_err(|_| "intermediate signature verification failed")?;	.ok();	-	-
+chain.intermediate_sig.leaf_only	src/tcb/dag.rs	.map_err(|_| "intermediate signature verification failed")?;	.or_else(|_| if depth > 1 { Ok(()) } else { Err("intermediate signature verification failed") })?;	-	-
+chain.resource.skip	src/tcb/dag.rs	if current.resource_hash != parent.resource_hash {	if false {	-	-
+chain.issuer.skip	src/tcb/dag.rs	if claimed_issuer_id != parent.subject_id {	if false {	if not cap.get("issuer_binding_valid", True):	if False:
+chain.issuer.leaf_only	src/tcb/dag.rs	if claimed_issuer_id != parent.subject_id {	if depth == 1 && claimed_issuer_id != parent.subject_id {	-	-
+chain.attenuation.skip	src/tcb/dag.rs	(current.rights & !parent.rights) != 0	false	if (cap["rights"] & ~cap["parent_rights"]) != 0:	if False:
+chain.attenuation.leaf_only	src/tcb/dag.rs	(current.rights & !parent.rights) != 0	depth == 1 && (current.rights & !parent.rights) != 0	-	-
+chain.delegate_right.skip	src/tcb/dag.rs	if (parent.rights & RIGHT_DELEGATE) == 0 {	if false {	-	-
+hash.no_actor	src/tcb/types.rs	h.update(self.actor_id);	{}	    h.update(actor_id)	    pass
+hash.no_resource	src/tcb/types.rs	h.update(self.resource_hash);	{}	    h.update(resource_hash)	    pass
+hash.no_rights	src/tcb/types.rs	h.update(self.required_rights.to_be_bytes());	{}	    h.update(struct.pack(">Q", required_rights))	    pass
+hash.no_nonce	src/tcb/types.rs	h.update(self.nonce);	{}	    h.update(nonce)	    pass
+hash.no_timestamp	src/tcb/types.rs	h.update(self.timestamp.to_be_bytes());	{}	    h.update(struct.pack(">Q", timestamp))	    pass
+hash.no_min_epoch	src/tcb/types.rs	h.update(self.min_epoch.to_be_bytes());	{}	    h.update(struct.pack(">Q", min_epoch))	    pass
+hash.no_cap_bytes	src/tcb/types.rs	h.update(cap.to_canonical_bytes());	{}	    for b in cap_bytes_list:\n        h.update(b)	    pass
+hash.no_revocation_bytes	src/tcb/types.rs	h.update(rev.to_canonical_bytes());	{}	    for b in rev_bytes_list:\n        h.update(b)	    pass
+hash.no_cap_count	src/tcb/types.rs	h.update((self.capability_proofs.len() as u32).to_be_bytes());	{}	    h.update(struct.pack(">I", len(cap_bytes_list)))	    pass
+sequence.forgets	src/sequence.rs	self.accumulated |= rights_used;	self.accumulated = rights_used;	self._accumulated |= rights_used	self._accumulated = rights_used
+sequence.limit_as_number	src/sequence.rs	(self.accumulated & !session_limit) != 0	self.accumulated > session_limit	return (self._accumulated & ~limit) != 0	return self._accumulated > limit
+sequence.step_not_recorded	src/sequence.rs	self.steps.push(PermittedStep	drop::<PermittedStep>(PermittedStep	self.steps.append(	dict(
