@@ -127,7 +127,7 @@ def run_all() -> list[dict]:
     # ── BM-4: CallGate.execute() permit ──────────────────────────────────────
     _, bot2, data2, reg2 = _build_env()
     gate = CallGate(FreedomVerifier(reg2))
-    gate.register("read", lambda path="": f"data:{path}")
+    gate.register("read", lambda path="": f"data:{path}", reads=[data2])
     action_gate = Action("gate-permit", actor=bot2, resources_read=[data2])
     bench("CallGate.execute() permit", lambda: gate.execute(action_gate, "read", {"path": "/x"}),
           iterations=1000, target_us=600)

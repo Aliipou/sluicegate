@@ -40,7 +40,7 @@ def build_gate() -> tuple[CallGate, Action, Action]:
     reg.delegate(RightsClaim(bot, sales, can_read=True), delegated_by=alice)
 
     gate = CallGate(FreedomVerifier(reg, freeze=False))
-    gate.register("read_sales", lambda path: f"<rows of {path}>")
+    gate.register("read_sales", lambda path: f"<rows of {path}>", reads=[sales])
 
     return gate, (
         Action("read-sales", actor=bot, resources_read=[sales])
