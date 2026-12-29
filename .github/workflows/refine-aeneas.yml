@@ -127,12 +127,22 @@ jobs:
         if: always()
         run: |
           cd "$HOME/aeneas/backends/lean"
+          git -C "$HOME/aeneas" checkout -- backends/lean/lakefile.lean   # see the wiring step
           lake exe cache get || true
           lake build
       - name: Wire extraction + model into lake libs
         if: always()
         run: |
           cd "$HOME/aeneas/backends/lean"
+          # The ~/aeneas tool cache is saved after a cache-miss run, i.e. after this step has
+          # appended lean_lib entries to lakefile.lean. Start from the pinned lakefile and no
+          # stale libraries, so a restored cache can never declare a library twice or serve an
+          # old extraction.
+          git -C "$HOME/aeneas" checkout -- backends/lean/lakefile.lean
+          rm -rf fkmodel AuthgateKernel Mut_*
+          if grep -q 'lean_lib FKModel\|lean_lib AuthgateKernel\|lean_lib Mut_' lakefile.lean; then
+            echo "lakefile.lean still carries libraries from an earlier run" >&2; exit 1
+          fi
           # The SAME model files the FreedomKernel (Lean 4.14) project proves chainOk_eq_walk in, copied verbatim.
           mkdir -p fkmodel
           cp "$GITHUB_WORKSPACE"/formal/lean4/FreedomKernel/{Chain,ChainBundle}.lean fkmodel/

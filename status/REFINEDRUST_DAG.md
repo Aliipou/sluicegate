@@ -15,7 +15,7 @@ Install path = the README's "install on your system" scripts; the opam switch an
   content check AND `walk 17` (Lean's walk with the bundle lookup explicit: first candidate whose stored id AND
   content hash match; per node epoch/expiry; root signature; delegated signature, resource, AT-5.1 pk-hash binding,
   attenuation as bit subset, parent holds RIGHT_DELEGATE). Crypto = the 4 Oracle functions as SECTION VARIABLES
-  (no Axiom). Non-vacuity `Example`s (accept; reject when expired; reject a relabelled leaf) by `reflexivity`.
+  (no Axiom). Non-vacuity `Example`s (accept one tick before expiry; reject at expiry (D-03) and after; reject a relabelled leaf) by `reflexivity`.
 - `formal/refinedrust/annotate.py`: builds the harness sources from the SHIPPED dag.rs/types.rs by inserting
   `#[rr::..]` lines only and proves the round trip (delete inserted lines = shipped file, byte for byte). dag.rs is
   never edited. Stage A annotations: the 4 Oracle functions `#[rr::only_spec]` (assumed), `content_hash_matches`,

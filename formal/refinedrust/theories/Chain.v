@@ -73,11 +73,14 @@ Section Chain.
     content_ok leaf && walk (S max_chain_depth) all m now leaf.
 End Chain.
 
-(* Non-vacuity on concrete oracles: both verdicts are reachable. *)
+(* Non-vacuity on concrete oracles: both verdicts are reachable. D-03 (valid iff now < expiry): the leaf
+   expires at 1000, so it is accepted at 999 and refused at 1000 (the boundary itself) and after. *)
 Definition ex_leaf : CP := mkCP [1] [2] [3] 7 1000 1 None.
-Example spec_accepts : validate_chain_spec cp_proof_hash (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 1000 = true.
+Example spec_accepts : validate_chain_spec cp_proof_hash (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 999 = true.
+Proof. reflexivity. Qed.
+Example spec_rejects_at_expiry : validate_chain_spec cp_proof_hash (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 1000 = false.
 Proof. reflexivity. Qed.
 Example spec_rejects_expired : validate_chain_spec cp_proof_hash (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 1001 = false.
 Proof. reflexivity. Qed.
-Example spec_rejects_relabelled_leaf : validate_chain_spec (fun _ => [9]) (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 1000 = false.
+Example spec_rejects_relabelled_leaf : validate_chain_spec (fun _ => [9]) (fun _ => true) (fun _ => true) (fun _ => [2]) ex_leaf [] 1 999 = false.
 Proof. reflexivity. Qed.
