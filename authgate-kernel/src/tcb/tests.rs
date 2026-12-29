@@ -43,6 +43,7 @@ mod tcb_tests {
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -70,6 +71,7 @@ mod tcb_tests {
         let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -113,6 +115,7 @@ mod tcb_tests {
     ) -> RevocationProof {
         let mut rev = RevocationProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: target_hash,
             revoked_at: 900,
             signature: [0u8; 64],
@@ -175,13 +178,14 @@ mod tcb_tests {
     }
 
     #[test]
-    fn happy_expiry_at_exact_now_permit() {
-        // expiry == now is valid (not expired): condition is expiry < now
+    fn edge_expiry_at_exact_now_is_expired() {
+        // D-03: valid iff now < expiry (exclusive); one tick earlier it is valid.
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, NOW, EPOCH);
         let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
-        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW - 1), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability has expired" });
     }
 
     #[test]
@@ -409,6 +413,7 @@ mod tcb_tests {
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let fake_rev = RevocationProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: cap.proof_hash,
             revoked_at: 999,
             signature: [0u8; 64], // invalid
@@ -507,6 +512,7 @@ mod tcb_tests {
         let fake_parent_hash = [0xDE; 32];
         let mut child = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -1138,6 +1144,7 @@ mod tcb_tests {
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let cap_root = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -1150,6 +1157,7 @@ mod tcb_tests {
         };
         let cap_delegated = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             issuer: IssuerRef::Delegated { parent_hash: [0xAB; 32] },
             ..cap_root.clone()
         };
@@ -1181,16 +1189,16 @@ mod tcb_tests {
 
     #[test]
     fn types_revocation_signing_message_contains_target_and_timestamp() {
-        let rev_a = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
-        let rev_b = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: [0x02; 32], revoked_at: 100, signature: [0u8; 64] };
+        let rev_a = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
+        let rev_b = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x02; 32], revoked_at: 100, signature: [0u8; 64] };
         assert_ne!(rev_a.signing_message(), rev_b.signing_message(), "different targets → different message");
-        let rev_c = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: [0x01; 32], revoked_at: 200, signature: [0u8; 64] };
+        let rev_c = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 200, signature: [0u8; 64] };
         assert_ne!(rev_a.signing_message(), rev_c.signing_message(), "different revoked_at → different message");
     }
 
     #[test]
     fn types_revocation_canonical_bytes_length_is_fixed() {
-        let rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
+        let rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
         // v2: 1 (version) + 16 (domain tag) + 32 (target) + 8 (revoked_at) + 64 (sig) = 121 bytes
         assert_eq!(rev.to_canonical_bytes().len(), 121);
     }

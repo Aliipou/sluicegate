@@ -242,14 +242,14 @@ theorem check_node_spec (rk : VK) (all : Bundle) (m now : Std.U64) (c : CP) :
     simp [absP, he]
   have he' : ¬ c.epoch < m := he
   rw [if_neg he']
-  by_cases hx : c.expiry.val < now.val
-  · have hx' : c.expiry < now := hx
+  by_cases hx : c.expiry.val ≤ now.val
+  · have hx' : c.expiry ≤ now := hx
     rw [if_pos hx']
     simp only [WP.spec_ok]
     intro d hd
     rw [check, dif_neg (show ¬ d > MAX_CHAIN_DEPTH by omega)]
     simp [absP, he, hx]
-  have hx' : ¬ c.expiry < now := hx
+  have hx' : ¬ c.expiry ≤ now := hx
   rw [if_neg hx']
   cases hiss : c.issuer with
   | Root =>
@@ -477,14 +477,14 @@ theorem witness_deny_epoch (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64
 /-- Permit witness: a root-issued, unexpired, current-epoch leaf whose signature the root key accepts is permitted.
     (Whether a given signature verifies is the crypto oracle's business; the theorem is about every outcome.) -/
 theorem witness_permit_root (leaf : CP) (all : Bundle) (rk : VK) (m now : Std.U64)
-    (hroot : leaf.issuer = .Root) (he : m.val ≤ leaf.epoch.val) (hx : now.val ≤ leaf.expiry.val)
+    (hroot : leaf.issuer = .Root) (he : m.val ≤ leaf.epoch.val) (hx : now.val < leaf.expiry.val)
     (hs : tcb.dag.root_signature_ok_pure rk leaf = true) (hc : tcb.dag.content_hash_matches_pure leaf = true) :
     ∃ v, tcb.dag.validate_chain leaf all rk m now = ok v ∧ verdict v = true := by
   obtain ⟨v, hv, hvv⟩ := validate_chain_complete leaf all rk m now
   refine ⟨v, hv, ?_⟩
   rw [hvv, chainOk, check]
   have h1 : ¬ leaf.epoch.val < m.val := by omega
-  have h2 : ¬ leaf.expiry.val < now.val := by omega
+  have h2 : ¬ leaf.expiry.val ≤ now.val := by omega
   simp [absP, h1, h2, hroot, absIssuer, hs, hc, MAX_CHAIN_DEPTH]
 
 /-- RT31-1 Deny witness: a leaf whose stored id is not its content hash is rejected, whatever else holds. -/
@@ -496,7 +496,7 @@ theorem witness_deny_leaf_relabel (leaf : CP) (all : Bundle) (rk : VK) (m now : 
 
 /-- Both verdicts occur for one and the same oracle behaviour (the witnesses above apply simultaneously). -/
 theorem both_verdicts_reachable (leaf : CP) (all : Bundle) (rk : VK) (now : Std.U64)
-    (hroot : leaf.issuer = .Root) (he : 1 ≤ leaf.epoch.val) (hx : now.val ≤ leaf.expiry.val)
+    (hroot : leaf.issuer = .Root) (he : 1 ≤ leaf.epoch.val) (hx : now.val < leaf.expiry.val)
     (hs : tcb.dag.root_signature_ok_pure rk leaf = true) (hc : tcb.dag.content_hash_matches_pure leaf = true)
     (m2 : Std.U64) (hm2 : leaf.epoch.val < m2.val) :
     (∃ v, tcb.dag.validate_chain leaf all rk 1#u64 now = ok v ∧ verdict v = true) ∧

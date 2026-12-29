@@ -29,7 +29,7 @@
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
-use crate::tcb::types::{preamble, Bytes16, Bytes32, Bytes64, Rights, TAG_CNS_HASH, TAG_CNS_ID, TAG_CNS_SIGN};
+use crate::tcb::types::{signed_preamble, Bytes16, Bytes32, Bytes64, Rights, TAG_CNS_HASH, TAG_CNS_ID, TAG_CNS_SIGN};
 
 /// A signed consent grant from `grantor` to `grantee` over a resource.
 ///
@@ -40,6 +40,8 @@ use crate::tcb::types::{preamble, Bytes16, Bytes32, Bytes64, Rights, TAG_CNS_HAS
 pub struct ConsentRecord {
     /// Protocol version (`types::PROTOCOL_VERSION`); signed and hashed.
     pub version: u8,
+    /// Signature algorithm (`types::SIG_ALG_ED25519` in v2; D-27); signed and hashed.
+    pub sig_alg: u8,
     /// Identity hash of the consenting party: SHA-256(grantor_pubkey).
     pub grantor: Bytes32,
     /// Identity hash of the principal the consent is granted to.
@@ -68,7 +70,7 @@ impl ConsentRecord {
     /// Canonical bytes over which `signature` is computed.
     /// Field order is fixed — any change is a protocol version bump.
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = preamble(self.version, TAG_CNS_SIGN);
+        let mut msg = signed_preamble(self.version, TAG_CNS_SIGN, self.sig_alg);
         msg.extend_from_slice(&self.grantor);
         msg.extend_from_slice(&self.grantee);
         msg.extend_from_slice(&self.resource_hash);
@@ -83,7 +85,7 @@ impl ConsentRecord {
 
     /// Canonical bytes for inclusion in `CanonicalAction::compute_hash()`.
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = preamble(self.version, TAG_CNS_HASH);
+        let mut b = signed_preamble(self.version, TAG_CNS_HASH, self.sig_alg);
         b.extend_from_slice(&self.grantor);
         b.extend_from_slice(&self.grantee);
         b.extend_from_slice(&self.resource_hash);
@@ -101,7 +103,7 @@ impl ConsentRecord {
     /// SHA-256(version ‖ TAG_CNS_ID ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
     pub fn compute_consent_id(&self) -> Bytes32 {
         let mut h = Sha256::new();
-        h.update(preamble(self.version, TAG_CNS_ID));
+        h.update(signed_preamble(self.version, TAG_CNS_ID, self.sig_alg));
         h.update(self.grantor);
         h.update(self.grantee);
         h.update(self.resource_hash);
@@ -145,7 +147,7 @@ pub(crate) fn verify_consent(
     if (c.rights & required_rights) != required_rights {
         return Err("consent does not cover required rights");
     }
-    if c.expires_at != 0 && c.expires_at < now {
+    if c.expires_at != 0 && c.expires_at <= now {
         return Err("consent has expired");
     }
     if c.consent_id != c.compute_consent_id() {
@@ -177,6 +179,7 @@ mod tests {
     ) -> CapabilityProof {
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -205,6 +208,7 @@ mod tests {
         let grantor: Bytes32 = Sha256::digest(grantor_pubkey).into();
         let mut c = ConsentRecord {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             grantor,
             grantee,
             resource_hash,
@@ -268,6 +272,7 @@ mod tests {
     fn make_revocation(root_sk: &SigningKey, target: Bytes32) -> RevocationProof {
         let mut rev = RevocationProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: target,
             revoked_at: NOW - 1,
             signature: [0u8; 64],
@@ -451,6 +456,7 @@ mod tests {
         // Revocation NOT signed by root — must be ignored.
         let fake_rev = RevocationProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: consent.consent_id,
             revoked_at: NOW - 1,
             signature: [0u8; 64],

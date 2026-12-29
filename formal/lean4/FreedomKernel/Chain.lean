@@ -56,7 +56,7 @@ def walk (m now : Nat) : Nat → List Node → Option (Node × Nat)
   | d, n :: rest =>
     if d > MAX_CHAIN_DEPTH then none
     else if n.epoch < m then none
-    else if n.expiry < now then none
+    else if n.expiry ≤ now then none
     else if n.sigOk = false then none
     else if n.isRoot = true then some (n, 0)
     else match rest with
@@ -68,13 +68,13 @@ def walk (m now : Nat) : Nat → List Node → Option (Node × Nat)
         else if (p.rights &&& DELEGATE) = 0 then none
         else (walk m now (d + 1) rest).map (fun rh => (rh.1, rh.2 + 1))
 
-/-- Everything an accepted walk guarantees about its leaf and root. `now ≤ expiry` (every node is unexpired, the
-    same boundary as engine.rs), and a root reached after at least one hop holds the delegate right. -/
+/-- Everything an accepted walk guarantees about its leaf and root. `now < expiry` (every node is unexpired; D-03:
+    exclusive, the same boundary as engine.rs), and a root reached after at least one hop holds the delegate right. -/
 theorem walk_sound (m now : Nat) : ∀ (chain : List Node) (d : Nat) (leaf : Node)
     (r : Node) (h : Nat), chain.head? = some leaf → walk m now d chain = some (r, h) →
     r.isRoot = true ∧ NoExcess leaf.rights r.rights ∧ leaf.resource = r.resource ∧
     m ≤ leaf.epoch ∧ m ≤ r.epoch ∧ d + h ≤ MAX_CHAIN_DEPTH ∧
-    now ≤ leaf.expiry ∧ now ≤ r.expiry ∧ (h = 0 → r = leaf) ∧ (0 < h → (r.rights &&& DELEGATE) ≠ 0) := by
+    now < leaf.expiry ∧ now < r.expiry ∧ (h = 0 → r = leaf) ∧ (0 < h → (r.rights &&& DELEGATE) ≠ 0) := by
   intro chain
   induction chain with
   | nil => intro d leaf r h hh; simp at hh

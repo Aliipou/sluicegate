@@ -56,6 +56,7 @@ fn revoked_leaf_with_overwritten_proof_hash_must_stay_revoked() {
     let actor = [0x55u8; 32];
     let mut leaf = CapabilityProof {
         version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+        sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id: actor,
         resource_hash: RESOURCE,
@@ -69,7 +70,7 @@ fn revoked_leaf_with_overwritten_proof_hash_must_stay_revoked() {
     leaf.signature = root.sign(&leaf.signing_message()).to_bytes();
     leaf.proof_hash = Sha256::digest(leaf.to_canonical_bytes()).into();
 
-    let mut rev = RevocationProof { target_proof_hash: leaf.proof_hash, revoked_at: NOW - 1, signature: [0u8; 64] };
+    let mut rev = RevocationProof { version: authgate_kernel::tcb::types::PROTOCOL_VERSION, sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519, target_proof_hash: leaf.proof_hash, revoked_at: NOW - 1, signature: [0u8; 64] };
     rev.signature = root.sign(&rev.signing_message()).to_bytes();
     let gate = Gate(root.verifying_key());
 

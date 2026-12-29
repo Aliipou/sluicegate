@@ -27,6 +27,7 @@ fn make_root_proof(
     let issuer_pubkey = root_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id: subject,
         resource_hash: resource,
@@ -54,6 +55,7 @@ fn make_delegated_proof(
     let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id: subject,
         resource_hash: resource,
@@ -94,6 +96,7 @@ fn make_action(
 fn make_revocation(root_sk: &SigningKey, target: [u8; 32]) -> RevocationProof {
     let mut rev = RevocationProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         target_proof_hash: target,
         revoked_at: 900,
         signature: [0u8; 64],
@@ -298,6 +301,7 @@ fn gate_permits_when_forged_revocation_is_ignored() {
     let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
     let fake_rev = RevocationProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         target_proof_hash: cap.proof_hash,
         revoked_at: 999,
         signature: [0u8; 64], // invalid signature

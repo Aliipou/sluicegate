@@ -50,7 +50,7 @@ pub open spec fn spec_content_hash_ok(p: CapabilityProof) -> bool {
 
 /// No node is expired at `now` and none predates `min_epoch`.
 pub open spec fn node_fresh(p: CapabilityProof, min_epoch: u64, now: u64) -> bool {
-    p.epoch >= min_epoch && p.expiry >= now
+    p.epoch >= min_epoch && p.expiry > now
 }
 
 /// Attenuation as a bit subset: no bit of `c` outside `p`.

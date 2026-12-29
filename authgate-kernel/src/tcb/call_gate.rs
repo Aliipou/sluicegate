@@ -49,9 +49,9 @@ impl TrustedState {
             self.min_epoch = epoch;
         }
     }
-    /// Adds a revocation if it is a v2 revocation signed by `root_key`.
+    /// Adds a revocation if it is a v2 Ed25519 revocation signed by `root_key`.
     pub fn add_revocation(&mut self, rev: RevocationProof, root_key: &VerifyingKey) -> Result<(), &'static str> {
-        if rev.version != PROTOCOL_VERSION {
+        if rev.version != PROTOCOL_VERSION || rev.sig_alg != crate::tcb::types::SIG_ALG_ED25519 {
             return Err(crate::tcb::types::DENY_VERSION);
         }
         if !verify_revocation_sig(&rev, root_key) {

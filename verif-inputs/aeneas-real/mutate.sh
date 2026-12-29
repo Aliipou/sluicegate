@@ -8,7 +8,7 @@ import sys; p,a,b=sys.argv[1:4]; s=open(p).read(); open(p,'w').write(s.replace(a
 PY
 }
 case "$1" in
-  no_expiry)     apply 'if current.expiry < now {' 'if false && current.expiry < now {' ;;
+  no_expiry)     apply 'if current.expiry <= now {' 'if false && current.expiry <= now {' ;;
   no_delegate)   apply 'if (parent.rights & RIGHT_DELEGATE) == 0 {' 'if false && (parent.rights & RIGHT_DELEGATE) == 0 {' ;;
   flip_atten)    apply '(current.rights & !parent.rights) != 0' '(parent.rights & !current.rights) != 0' ;;
   no_epoch)      apply 'if current.epoch < min_epoch {' 'if false && current.epoch < min_epoch {' ;;

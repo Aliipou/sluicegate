@@ -17,7 +17,14 @@ pub type Bytes64 = [u8; 64];
 /// revocation, consent and action carries it, and it is the first byte of every signed message and hash preimage.
 /// Anything with another version is denied with `DENY_VERSION` before any other check.
 pub const PROTOCOL_VERSION: u8 = 2;
-pub const DENY_VERSION: &str = "unsupported protocol version (v2 required; see docs/PROTOCOL_V2.md)";
+pub const DENY_VERSION: &str =
+    "unsupported protocol version or signature algorithm (v2 with Ed25519 required; see docs/PROTOCOL_V2.md)";
+/// Signature algorithm ids (D-27). Every signed object (capability, revocation, consent) carries one, and it is signed
+/// and hashed right after the domain tag. v2 accepts only Ed25519; anything else is denied with `DENY_VERSION`.
+pub const SIG_ALG_ED25519: u8 = 1;
+/// RESERVED for protocol v3: hybrid ML-DSA-65 + Ed25519 (both must verify). Not accepted by v2; reserved now so v3 can
+/// add it without a wire-format break.
+pub const SIG_ALG_HYBRID_MLDSA65_ED25519: u8 = 2;
 /// Domain-separation tags (v2): one per signed message / hash preimage type. Fixed 16 bytes and pairwise distinct,
 /// so the bytes of one message type can never be read as another's (no signature or hash reuse across types).
 pub const TAG_CAP_SIGN: &[u8; 16] = b"SG2/cap.signing.";
@@ -34,6 +41,13 @@ pub fn preamble(version: u8, tag: &[u8; 16]) -> Vec<u8> {
     let mut b = Vec::with_capacity(160);
     b.push(version);
     b.extend_from_slice(tag);
+    b
+}
+
+/// `version ‖ tag ‖ sig_alg`: the start of every v2 message or preimage of a SIGNED object (D-27).
+pub fn signed_preamble(version: u8, tag: &[u8; 16], sig_alg: u8) -> Vec<u8> {
+    let mut b = preamble(version, tag);
+    b.push(sig_alg);
     b
 }
 
@@ -68,6 +82,8 @@ pub enum IssuerRef {
 pub struct CapabilityProof {
     /// Protocol version (`PROTOCOL_VERSION`); signed and hashed.
     pub version: u8,
+    /// Signature algorithm (`SIG_ALG_ED25519` in v2; D-27); signed and hashed.
+    pub sig_alg: u8,
     /// SHA-256 of `signing_message()`. Used as this node's identifier.
     pub proof_hash: Bytes32,
     /// The principal this capability was issued to (actor's identity hash).
@@ -93,7 +109,7 @@ impl CapabilityProof {
     /// Canonical bytes over which `signature` is computed: `version ‖ TAG_CAP_SIGN ‖ fields`.
     /// Field order is fixed — any change is a protocol version bump.
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = preamble(self.version, TAG_CAP_SIGN);
+        let mut msg = signed_preamble(self.version, TAG_CAP_SIGN, self.sig_alg);
         msg.extend_from_slice(&self.subject_id);
         msg.extend_from_slice(&self.resource_hash);
         msg.extend_from_slice(&self.rights.to_be_bytes());
@@ -113,7 +129,7 @@ impl CapabilityProof {
     /// Canonical bytes for `CanonicalAction::compute_hash()` and the content hash (`dag::content_hash`):
     /// `version ‖ TAG_CAP_HASH ‖ fields`. v2: the issuer (Root / Delegated{parent_hash}) is covered (SER-1, MB-F3).
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = preamble(self.version, TAG_CAP_HASH);
+        let mut b = signed_preamble(self.version, TAG_CAP_HASH, self.sig_alg);
         b.extend_from_slice(&self.proof_hash);
         b.extend_from_slice(&self.subject_id);
         b.extend_from_slice(&self.resource_hash);
@@ -143,6 +159,8 @@ impl CapabilityProof {
 pub struct RevocationProof {
     /// Protocol version (`PROTOCOL_VERSION`); signed.
     pub version: u8,
+    /// Signature algorithm (`SIG_ALG_ED25519` in v2; D-27); signed.
+    pub sig_alg: u8,
     /// Proof hash of the capability being revoked.
     pub target_proof_hash: Bytes32,
     /// Unix seconds when this revocation was issued.
@@ -153,7 +171,7 @@ pub struct RevocationProof {
 
 impl RevocationProof {
     pub fn to_canonical_bytes(&self) -> Vec<u8> {
-        let mut b = preamble(self.version, TAG_REV_HASH);
+        let mut b = signed_preamble(self.version, TAG_REV_HASH, self.sig_alg);
         b.extend_from_slice(&self.target_proof_hash);
         b.extend_from_slice(&self.revoked_at.to_be_bytes());
         b.extend_from_slice(&self.signature);
@@ -161,7 +179,7 @@ impl RevocationProof {
     }
 
     pub fn signing_message(&self) -> Vec<u8> {
-        let mut msg = preamble(self.version, TAG_REV_SIGN);
+        let mut msg = signed_preamble(self.version, TAG_REV_SIGN, self.sig_alg);
         msg.extend_from_slice(&self.target_proof_hash);
         msg.extend_from_slice(&self.revoked_at.to_be_bytes());
         msg

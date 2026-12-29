@@ -30,6 +30,7 @@ fn rehash(p: &mut CapabilityProof) {
 fn make_root_proof(sk: &SigningKey, subject_id: [u8; 32], resource_hash: [u8; 32], rights: u64, expiry: u64, epoch: u64) -> CapabilityProof {
     sign_and_hash(sk, CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32], subject_id, resource_hash, rights, expiry, epoch,
         issuer: IssuerRef::Root, signature: [0u8; 64], issuer_pubkey: sk.verifying_key().to_bytes(),
     })
@@ -39,6 +40,7 @@ fn make_root_proof(sk: &SigningKey, subject_id: [u8; 32], resource_hash: [u8; 32
 fn make_delegated_proof(sk: &SigningKey, parent: &CapabilityProof, subject_id: [u8; 32], resource_hash: [u8; 32], rights: u64, expiry: u64, epoch: u64) -> CapabilityProof {
     sign_and_hash(sk, CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32], subject_id, resource_hash, rights, expiry, epoch,
         issuer: IssuerRef::Delegated { parent_hash: parent.proof_hash }, signature: [0u8; 64],
         issuer_pubkey: sk.verifying_key().to_bytes(),
@@ -75,8 +77,8 @@ fn validate_chain_reference(
             return Err("delegation chain node epoch predates minimum required epoch");
         }
 
-        // Every node must be unexpired (same boundary as engine::verify: valid iff expiry >= now).
-        if current.expiry < now {
+        // Every node must be unexpired (D-03, same boundary as engine::verify: valid iff now < expiry).
+        if current.expiry <= now {
             return Err("delegation chain node has expired");
         }
 

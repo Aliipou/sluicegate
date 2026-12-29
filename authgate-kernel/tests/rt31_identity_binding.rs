@@ -59,6 +59,7 @@ fn cap(signer: &SigningKey, issuer: IssuerRef, subject: [u8; 32], rights: u64) -
     seal(
         CapabilityProof {
             version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+            sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -76,6 +77,7 @@ fn cap(signer: &SigningKey, issuer: IssuerRef, subject: [u8; 32], rights: u64) -
 fn revocation(root: &SigningKey, target: [u8; 32]) -> RevocationProof {
     let mut r = RevocationProof {
         version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+        sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
         target_proof_hash: target,
         revoked_at: NOW - 1,
         signature: [0u8; 64],
@@ -174,6 +176,7 @@ fn delegated_leaf_with_tampered_proof_hash_is_refused() {
 fn consent(grantor: &SigningKey) -> ConsentRecord {
     let mut c = ConsentRecord {
         version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+        sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
         grantor: sid(grantor),
         grantee: ACTOR,
         resource_hash: RESOURCE,

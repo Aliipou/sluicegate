@@ -234,6 +234,7 @@ mod inner {
         fn make_cap(root_sk: &SigningKey, rights: Rights) -> CapabilityProof {
             let mut p = CapabilityProof {
                 version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 proof_hash:    [0; 32],
                 subject_id:    ACTOR,
                 resource_hash: RESOURCE,

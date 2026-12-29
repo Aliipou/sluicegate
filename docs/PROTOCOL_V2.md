@@ -15,6 +15,30 @@ signatures, consents, revocations and actions are refused, not converted.
 Tags (16 bytes each, pairwise distinct): `SG2/cap.signing.`, `SG2/cap.content.`, `SG2/rev.signing.`,
 `SG2/rev.content.`, `SG2/cns.signing.`, `SG2/cns.content.`, `SG2/cns.idhash..`, `SG2/act.binding.`.
 
+### Folded in on 2026-12-29 (lead decisions D-03, D-27; SG-3)
+
+- **D-03: expiry is exclusive.** A capability or consent is valid iff `now < expiry` (`expires_at == 0` on a consent still
+  means "never"). It used to be `now <= expiry`.
+  - Changed in `engine.rs`, `dag.rs` and `consent.rs`, and the same in the Verus spec (`node_fresh`), the Lean models
+    (`FreedomKernel.Chain/ChainBundle`, `Authgate.Invariants`), the Aeneas refinement, the RefinedRust spec (`Chain.v`)
+    and the TLA+ specs.
+  - Unit: v2 timestamps (`expiry`, `expires_at`, `revoked_at`, `now`) are **unsigned milliseconds since the Unix
+    epoch**. The kernel compares numbers and does not care about the unit, but the stack-wide convention is ms.
+  - `now` must come from the host's durable monotonic clock (`session_clock.rs` / decision-os #42), never from the
+    adapter or the raw wall clock. Today `CallGate::execute(action, now)` still takes `now` from its caller, so the
+    host must not pass an adapter-supplied value. Moving the clock into the gate is an open API change (see the PR).
+- **D-27: signature algorithm id.** Every signed object (capability, revocation, consent) carries `sig_alg`. It is
+  signed and hashed right after the domain tag: `version ‖ tag ‖ sig_alg ‖ fields`.
+  - `SIG_ALG_ED25519 = 1` is the only id v2 accepts.
+  - `SIG_ALG_HYBRID_MLDSA65_ED25519 = 2` is **reserved** for v3 (both signatures must verify), so v3 can add it
+    without changing the wire format.
+  - Any other id is denied with `DENY_VERSION`; such a revocation is neither installed nor honoured.
+- **SG-3: the binding hash is domain-separated.** `CanonicalAction::compute_hash` starts with
+  `version ‖ TAG_ACTION`, so no other v2 message or preimage can collide with it.
+  - It is not keyed. A key would need a secret shared by the adapter, which computes the hash, and the kernel. The
+    adapter is untrusted, so a key would add no security. The hash is a tamper-evidence check between adapter and
+    kernel, not an authenticator.
+
 ## Migration
 
 1. **Host.** Build one `CallGate` per trust anchor and keep it on the host side:

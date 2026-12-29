@@ -30,6 +30,18 @@ MUTANTS = [
     ("no_version_check", "src/tcb/engine.rs",
      "    if action.version != PROTOCOL_VERSION\n",
      "    if false && action.version != PROTOCOL_VERSION\n"),
+    # D-27: a capability declaring another signature algorithm (the reserved v3 hybrid) is accepted
+    ("accept_other_alg", "src/tcb/engine.rs",
+     "action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)",
+     "action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION)"),
+    # D-27: the algorithm id is not part of the signed / hashed bytes
+    ("drop_alg_from_signed_bytes", "src/tcb/types.rs",
+     "    b.push(sig_alg);\n",
+     "    let _ = sig_alg;\n"),
+    # D-03: the inclusive expiry bound comes back (expiry == now accepted)
+    ("expiry_inclusive", "src/tcb/engine.rs",
+     "        if cap.expiry <= now {\n",
+     "        if cap.expiry < now {\n"),
 ]
 
 

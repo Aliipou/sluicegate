@@ -35,6 +35,7 @@ mod hardening_tests {
     fn root_cap(sk: &SigningKey, subject: [u8; 32], resource: [u8; 32], rights: Rights, expiry: u64, epoch: u64) -> CapabilityProof {
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -54,6 +55,7 @@ mod hardening_tests {
         let resource = parent.resource_hash; // same resource as parent (resource propagation)
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -87,7 +89,7 @@ mod hardening_tests {
     }
 
     fn make_revocation(root_sk: &SigningKey, target: [u8; 32]) -> RevocationProof {
-        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
+        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
         rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
         rev
     }
@@ -105,6 +107,7 @@ mod hardening_tests {
         // Delegator issues child for RESOURCE2 — a different resource.
         let mut child = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE2, // attacker substitutes different resource
@@ -133,6 +136,7 @@ mod hardening_tests {
         // del2 issues child on RESOURCE2 instead of RESOURCE
         let mut child = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE2,
@@ -179,6 +183,7 @@ mod hardening_tests {
         // Sign the cap with attacker's key, but claim it's root-signed
         let mut cap = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -257,6 +262,7 @@ mod hardening_tests {
         // Child references decoy_parent's hash but decoy_parent's subject != del_sk's identity
         let mut child = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -298,6 +304,7 @@ mod hardening_tests {
         for i in 0u8..50 {
             revs.push(RevocationProof {
                 version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 target_proof_hash: cap.proof_hash,
                 revoked_at: NOW,
                 signature: [i; 64], // all invalid
@@ -318,6 +325,7 @@ mod hardening_tests {
         for i in 0u8..49 {
             revs.push(RevocationProof {
                 version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 target_proof_hash: cap.proof_hash,
                 revoked_at: NOW,
                 signature: [i; 64],
@@ -586,6 +594,7 @@ mod hardening_tests {
             let parent = root_cap(&root_sk, sid(&del_sk), RESOURCE, parent_rights, EXPIRY, EPOCH);
             let mut child = CapabilityProof {
                 version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 proof_hash: [0; 32],
                 subject_id: ACTOR,
                 resource_hash: RESOURCE,

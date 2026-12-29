@@ -7,7 +7,7 @@ SRC = os.path.join(REPO, "authgate-kernel", "src", "tcb", "dag.rs")
 OUT = os.environ.get("MUT_OUT", os.path.join(HERE, "mut"))
 # env: VERUS, RUSTC (see run.sh). Each mutant gets its own crate root that mounts the mutated COPY of dag.rs.
 MUTANTS = [
-    ("no-expiry", "if current.expiry < now {", "if false && current.expiry < now {"),
+    ("no-expiry", "if current.expiry <= now {", "if false && current.expiry <= now {"),
     ("no-delegate-right", "if (parent.rights & RIGHT_DELEGATE) == 0 {", "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"),
     ("weaken-subset", "if (current.rights & !parent.rights) != 0 {", "if (current.rights & !parent.rights & !1u64) != 0 {"),
     ("no-attenuation", "if (current.rights & !parent.rights) != 0 {", "if false && (current.rights & !parent.rights) != 0 {"),
@@ -17,7 +17,7 @@ MUTANTS = [
     ("depth-off-by-one", "if depth > MAX_CHAIN_DEPTH {", "if depth > MAX_CHAIN_DEPTH + 1 {"),
     ("no-content-hash", "if p.proof_hash == *parent_hash && content_hash_matches(p) {", "if p.proof_hash == *parent_hash {"),
     ("no_leaf_check", "if !content_hash_matches(leaf) {", "if false && !content_hash_matches(leaf) {"),
-    ("expiry-boundary", "if current.expiry < now {", "if current.expiry <= now {"),
+    ("expiry-boundary", "if current.expiry <= now {", "if current.expiry < now {"),
     ("proof-at-first", "    &all_proofs[i]\n", "    &all_proofs[0]\n"),  # D3: the one indexing site
 ]
 src = open(SRC, encoding="utf-8").read()

@@ -34,7 +34,7 @@ Section Chain.
   Definition rights_subset (c p : Z) : bool := Z.eqb (Z.land c (Z.lnot p)) 0.
   Definition right_delegate : Z := 4.     (* types.rs: RIGHT_DELEGATE = 0b100 *)
   Definition holds_delegate (r : Z) : bool := negb (Z.eqb (Z.land r right_delegate) 0).
-  Definition fresh (m now : Z) (p : CP) : bool := (m <=? cp_epoch p) && (now <=? cp_expiry p).
+  Definition fresh (m now : Z) (p : CP) : bool := (m <=? cp_epoch p) && (now <? cp_expiry p).
   Definition max_chain_depth : nat := 16.
 
   (* dag::check_node, verdict only: Some (inl tt) = Accept, Some (inr par) = continue at par, None = Err. *)

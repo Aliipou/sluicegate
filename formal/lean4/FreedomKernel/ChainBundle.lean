@@ -54,7 +54,7 @@ def findParent (O : Oracle H R) (bundle : List (Proof H R)) (h : H) : Option (Pr
 def check (O : Oracle H R) (bundle : List (Proof H R)) (m now : Nat) (d : Nat) (c : Proof H R) : Bool :=
   if hd : d > MAX_CHAIN_DEPTH then false
   else if c.epoch < m then false
-  else if c.expiry < now then false
+  else if c.expiry ≤ now then false
   else match c.issuer with
     | .root => O.rootSigOk c
     | .delegated h =>
@@ -131,7 +131,7 @@ theorem check_eq_walk (O : Oracle H R) (enc : H → Nat) (henc : ∀ a b, enc a 
         unfold resolve
         cases hi : c.issuer <;> simp only <;> (try split) <;> (unfold walk; simp [hd, toNode, he])
       · simp only [he, if_false]
-        by_cases hx : c.expiry < now
+        by_cases hx : c.expiry ≤ now
         · simp only [hx, if_true]
           unfold resolve
           cases hi : c.issuer <;> simp only <;> (try split) <;> (unfold walk; simp [hd, toNode, he, hx])
@@ -181,7 +181,7 @@ theorem chainOk_sound (O : Oracle H R) (enc : H → Nat) (henc : ∀ a b, enc a 
     (bundle : List (Proof H R)) (m now : Nat) (leaf : Proof H R)
     (hok : chainOk O bundle m now leaf = true) :
     O.contentOk leaf = true ∧ ∃ (r : Node) (h : Nat), r.isRoot = true ∧ NoExcess leaf.rights r.rights ∧ enc leaf.resource = r.resource ∧
-      m ≤ leaf.epoch ∧ m ≤ r.epoch ∧ h ≤ MAX_CHAIN_DEPTH ∧ now ≤ leaf.expiry ∧ now ≤ r.expiry ∧
+      m ≤ leaf.epoch ∧ m ≤ r.epoch ∧ h ≤ MAX_CHAIN_DEPTH ∧ now < leaf.expiry ∧ now < r.expiry ∧
       (0 < h → (r.rights &&& DELEGATE) ≠ 0) := by
   rw [chainOk_eq_walk O enc henc, Bool.and_eq_true] at hok
   obtain ⟨hcontent, hok⟩ := hok

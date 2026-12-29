@@ -59,6 +59,7 @@ fn root_cap(root: &SigningKey, subject: [u8; 32], rights: u64, expiry: u64) -> C
     seal_proof(
         CapabilityProof {
             version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+            sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -83,6 +84,7 @@ fn delegated_cap(
     seal_proof(
         CapabilityProof {
             version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+            sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: RESOURCE,
@@ -100,6 +102,7 @@ fn delegated_cap(
 fn revocation(root: &SigningKey, target: [u8; 32]) -> RevocationProof {
     let mut r = RevocationProof {
         version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+        sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
         target_proof_hash: target,
         revoked_at: NOW - 10,
         signature: [0u8; 64],
@@ -266,14 +269,14 @@ fn d_parent_without_delegate_right_cannot_delegate() {
 }
 
 /// Positive control: an honest two-level chain (parent holds DELEGATE, all unexpired) is permitted,
-/// including at the exact expiry boundary (`expiry == now` is still valid).
+/// one tick before the expiry boundary (D-03: valid iff now < expiry).
 #[test]
 fn control_honest_chain_is_permitted() {
     let root = key();
     let d = key();
     let actor = key();
-    let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW);
-    let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, NOW);
+    let p = root_cap(&root, sid(&d), RIGHT_READ | RIGHT_DELEGATE, NOW + 1);
+    let child = delegated_cap(&d, p.proof_hash, sid(&actor), RIGHT_READ, NOW + 1);
     let gate = Gate(root.verifying_key());
     assert_eq!(
         gate.execute(

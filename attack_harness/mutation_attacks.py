@@ -48,7 +48,7 @@ def verify_model(
         return Decision(False, "capability not issued to this actor")
     if cap_resource != resource_hash:
         return Decision(False, "capability resource mismatch")
-    if cap_expiry < now:
+    if cap_expiry <= now:  # D-03: valid iff now < expiry
         return Decision(False, "capability has expired")
     if cap_epoch < min_epoch:
         return Decision(False, "capability epoch predates minimum required epoch")

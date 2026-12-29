@@ -37,7 +37,7 @@ DAG = [
 TYPES_FN = re.compile(r"^    pub fn [a-z_]+\(")
 
 MUTANTS = {  # same five as the Aeneas track (verif-inputs/aeneas-real/mutate.sh)
-    "no_expiry": ("if current.expiry < now {", "if false && current.expiry < now {"),
+    "no_expiry": ("if current.expiry <= now {", "if false && current.expiry <= now {"),
     "no_delegate": ("if (parent.rights & RIGHT_DELEGATE) == 0 {", "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"),
     "flip_atten": ("if (current.rights & !parent.rights) != 0 {", "if (parent.rights & !current.rights) != 0 {"),
     "no_epoch": ("if current.epoch < min_epoch {", "if false && current.epoch < min_epoch {"),

@@ -128,7 +128,7 @@ ValidChain(leaf, bundle, min_epoch_val) ==
 \* Returns "Permit" iff there EXISTS at least one cap in the bundle that:
 \*   - belongs to the actor (subject_id match)
 \*   - matches the requested resource (I6)
-\*   - has not expired (expiry >= now)
+\*   - has not expired (now < expiry; D-03 exclusive)
 \*   - passes the leaf epoch gate (I1)
 \*   - passes the full chain walk (I2, I3, I7, I8 via ValidChain)
 \*   - covers the required rights
@@ -145,7 +145,7 @@ Verify(action, revoked_set_var, trusted_epoch, now) ==
         actor_caps == {c \in action.cap_bundle : c.subject_id = action.actor_id}
         valid_caps == {c \in actor_caps :
           /\ c.resource_hash = action.resource_hash     \* I6
-          /\ c.expiry >= now                            \* expiry
+          /\ c.expiry > now                             \* expiry (D-03: exclusive)
           /\ c.epoch >= mep                             \* I1 leaf epoch
           /\ ValidChain(c, action.cap_bundle, mep)      \* I2 I3 I7 I8
           /\ action.required_rights \subseteq c.rights  \* rights coverage

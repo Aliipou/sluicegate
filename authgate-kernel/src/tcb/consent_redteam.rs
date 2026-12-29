@@ -21,6 +21,7 @@ const RESOURCE: Bytes32 = [2u8; 32];
 fn root_cap(root_sk: &SigningKey, subject: Bytes32, resource: Bytes32, rights: Rights) -> CapabilityProof {
     let mut p = CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id: subject,
         resource_hash: resource,
@@ -52,6 +53,7 @@ fn consent_signed_by(
 ) -> ConsentRecord {
     let mut c = ConsentRecord {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         grantor: claimed_grantor,
         grantee,
         resource_hash,
@@ -125,7 +127,7 @@ fn seal(
 }
 
 fn root_revocation(root_sk: &SigningKey, target: Bytes32) -> RevocationProof {
-    let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: target, revoked_at: NOW - 1, signature: [0u8; 64] };
+    let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: target, revoked_at: NOW - 1, signature: [0u8; 64] };
     rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
     rev
 }
@@ -236,16 +238,16 @@ fn attack_wrong_grantee_denied() {
     );
 }
 
-// ── 9. Expiry boundary: expires_at == now is still valid (strict <) ─────────
+// ── 9. Expiry boundary (D-03): valid iff now < expires_at, so expires_at == now is EXPIRED ─────────
 #[test]
-fn attack_expiry_boundary_is_inclusive() {
+fn attack_expiry_boundary_is_exclusive() {
     let grantor_sk = SigningKey::generate(&mut OsRng);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, NOW, true);
-    // expires_at == now → "expires_at < now" is false → still valid this second.
-    assert_eq!(verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW), Ok(()));
-    // One second later it is expired.
+    // One tick before expires_at it is valid.
+    assert_eq!(verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW - 1), Ok(()));
+    // At expires_at it is expired (exclusive bound).
     assert_eq!(
-        verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW + 1),
+        verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW),
         Err("consent has expired")
     );
 }
@@ -281,7 +283,7 @@ fn attack_nonroot_consent_revocation_ignored() {
     let grantor_sk = SigningKey::generate(&mut OsRng);
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
-    let fake = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: c.consent_id, revoked_at: NOW - 1, signature: [0u8; 64] };
+    let fake = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: c.consent_id, revoked_at: NOW - 1, signature: [0u8; 64] };
     let action = seal(RIGHT_READ, vec![cap], true, vec![c], vec![fake]);
     assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
 }

@@ -178,8 +178,8 @@ fn check_node(
         return Err(ChainError::EpochTooOld);
     }
 
-    // Every node must be unexpired (same boundary as engine::verify: valid iff expiry >= now).
-    if current.expiry < now {
+    // Every node must be unexpired (D-03, same boundary as engine::verify: valid iff now < expiry).
+    if current.expiry <= now {
         return Err(ChainError::Expired);
     }
 

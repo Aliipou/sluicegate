@@ -18,7 +18,7 @@
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
 use crate::tcb::call_gate::TrustedState;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION};
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, SIG_ALG_ED25519};
 use crate::tcb::dag::{content_hash, validate_chain};
 
 /// Verify an action. Stateless — no global state, no side effects.
@@ -34,10 +34,11 @@ pub(crate) fn verify(
     trusted: &TrustedState,
     now: u64,
 ) -> Decision {
-    // ── Layer 0: protocol version (v2). A v1 action, proof or consent is refused with a clear reason. ──
+    // ── Layer 0: protocol version (v2) and signature algorithm (D-27: Ed25519 only in v2). A v1 action, proof or
+    // consent, or one declaring another algorithm (e.g. the reserved v3 hybrid), is refused with a clear reason. ──
     if action.version != PROTOCOL_VERSION
-        || action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION)
-        || action.consent_proofs.iter().any(|c| c.version != PROTOCOL_VERSION)
+        || action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
+        || action.consent_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
     {
         return Decision::Deny { reason: DENY_VERSION };
     }
@@ -70,7 +71,7 @@ pub(crate) fn verify(
         }
 
         // Time-based expiry.
-        if cap.expiry < now {
+        if cap.expiry <= now {
             return Decision::Deny { reason: "capability has expired" };
         }
 
@@ -143,7 +144,7 @@ fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key:
 }
 
 pub(crate) fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
-    if rev.version != PROTOCOL_VERSION {
+    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {
         return false;
     }
     let sig = Signature::from_bytes(&rev.signature);
@@ -175,6 +176,7 @@ mod tests {
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -282,7 +284,7 @@ mod tests {
     fn revocation_matches_content_hash_not_stored_proof_hash() {
         let root_sk = SigningKey::generate(&mut OsRng);
         let cap = build_root_proof(&root_sk, [1u8; 32], [2u8; 32], RIGHT_READ, u64::MAX, 1);
-        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
+        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
         rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
         let mut relabelled = cap.clone();
         relabelled.proof_hash = [0xEE; 32];
@@ -290,7 +292,7 @@ mod tests {
         assert!(any_cap_revoked(&[cap], std::slice::from_ref(&rev), &vk));
         assert!(any_cap_revoked(&[relabelled.clone()], std::slice::from_ref(&rev), &vk));
         // A revocation naming only the forged label revokes nothing: the label is not an identity.
-        let mut by_label = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
+        let mut by_label = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
         by_label.signature = root_sk.sign(&by_label.signing_message()).to_bytes();
         assert!(!any_cap_revoked(&[relabelled], &[by_label], &vk));
     }
@@ -306,6 +308,7 @@ mod tests {
         let mut action = build_action(actor, resource, RIGHT_READ, vec![cap.clone()]);
         let fake_rev = RevocationProof {
             version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: cap.proof_hash,
             revoked_at: 999,
             signature: [0u8; 64],

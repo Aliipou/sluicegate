@@ -21,6 +21,7 @@ fn make_root_proof(
     let issuer_pubkey = root_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,
@@ -49,6 +50,7 @@ fn make_delegated_proof(
     let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
         version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,
@@ -436,19 +438,20 @@ fn expired_root_issued_leaf_rejected() {
 }
 
 #[test]
-fn expiry_boundary_equal_to_now_is_still_valid() {
+fn expiry_boundary_equal_to_now_is_expired() {
+    // D-03: valid iff now < expiry (exclusive).
     let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW, NOW);
     assert!(validate_chain(
         &child,
         &vec![parent.clone(), child.clone()],
         &vk,
         MIN_EPOCH,
-        NOW
+        NOW - 1
     )
     .is_ok());
-    // one second later both are expired
+    // at expiry both are expired
     assert_eq!(
-        validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW + 1),
+        validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW),
         Err(ChainError::Expired)
     );
 }

@@ -66,8 +66,8 @@ jobs:
       matrix:
         include:
           - name: no-expiry
-            from: "if current.expiry < now {"
-            to: "if false && current.expiry < now {"
+            from: "if current.expiry <= now {"
+            to: "if false && current.expiry <= now {"
           - name: no-delegate-right
             from: "if (parent.rights & RIGHT_DELEGATE) == 0 {"
             to: "if false && (parent.rights & RIGHT_DELEGATE) == 0 {"

@@ -21,7 +21,7 @@ def ResourceBinding (a : CanonicalAction) (cap : CapProof) : Prop :=
 -- ─── INV-EXPIRY ─────────────────────────────────────────────────────────────
 -- Every accepted capability proof has not expired at the time of verification.
 def NotExpired (a : CanonicalAction) (cap : CapProof) : Prop :=
-  a.now ≤ cap.expiry
+  a.now < cap.expiry
 
 -- ─── INV-EPOCH ──────────────────────────────────────────────────────────────
 -- Every accepted capability proof was issued in or after the required epoch.

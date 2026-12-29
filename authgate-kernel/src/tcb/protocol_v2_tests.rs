@@ -25,6 +25,7 @@ fn key(b: u8) -> SigningKey {
 fn cap(root: &SigningKey, epoch: u64) -> CapabilityProof {
     let mut p = CapabilityProof {
         version: PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0; 32],
         subject_id: ACTOR,
         resource_hash: RESOURCE,
@@ -58,7 +59,7 @@ fn action(caps: Vec<CapabilityProof>) -> CanonicalAction {
 }
 
 fn revocation(root: &SigningKey, target: Bytes32, version: u8) -> RevocationProof {
-    let mut r = RevocationProof { version, target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
+    let mut r = RevocationProof { version, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
     r.signature = root.sign(&r.signing_message()).to_bytes();
     r
 }
@@ -98,6 +99,7 @@ fn mb_f1_intermediate_node_epoch_also_from_host() {
     let del = key(2);
     let mut parent = CapabilityProof {
         version: PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0; 32],
         subject_id: Sha256::digest(del.verifying_key().to_bytes()).into(),
         resource_hash: RESOURCE,
@@ -112,6 +114,7 @@ fn mb_f1_intermediate_node_epoch_also_from_host() {
     parent.proof_hash = Sha256::digest(parent.to_canonical_bytes()).into();
     let mut child = CapabilityProof {
         version: PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0; 32],
         subject_id: ACTOR,
         resource_hash: RESOURCE,
@@ -205,10 +208,10 @@ const TAGS: [&[u8; 16]; 8] =
 
 #[test]
 fn domain_tags_are_pairwise_distinct() {
-    for i in 0..TAGS.len() {
-        for j in 0..TAGS.len() {
+    for (i, a) in TAGS.iter().enumerate() {
+        for (j, b) in TAGS.iter().enumerate() {
             if i != j {
-                assert_ne!(TAGS[i], TAGS[j]);
+                assert_ne!(a, b);
             }
         }
     }
@@ -234,12 +237,13 @@ fn every_signed_message_and_preimage_starts_with_version_and_its_tag() {
 
 #[test]
 fn signed_message_format_known_answer() {
-    // Pins the exact v2 bytes: version 2, the 16-byte tag, then the v1 field layout. Any format change (dropping a
+    // Pins the exact v2 bytes: version 2, the 16-byte tag, the signature algorithm id, then the v1 field layout. Any format change (dropping a
     // tag, reordering, omitting a field) changes this vector.
     let root = key(1);
     let c = cap(&root, 5);
     let mut expect = vec![PROTOCOL_VERSION];
     expect.extend_from_slice(b"SG2/cap.signing.");
+    expect.push(SIG_ALG_ED25519); // D-27: the signature algorithm id is signed, right after the tag
     expect.extend_from_slice(&v1_signing_message(&c));
     assert_eq!(c.signing_message(), expect);
 }
@@ -322,6 +326,7 @@ fn consent(grantor: &SigningKey, version: u8) -> ConsentRecord {
     let pk = grantor.verifying_key().to_bytes();
     let mut c = ConsentRecord {
         version,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         grantor: Sha256::digest(pk).into(),
         grantee: ACTOR,
         resource_hash: RESOURCE,
@@ -352,4 +357,69 @@ fn v1_consent_is_rejected_with_a_version_error() {
     a.consent_proofs = vec![consent(&grantor, PROTOCOL_VERSION)];
     a.binding_hash = a.compute_hash();
     assert_eq!(gate.execute(&a, NOW), Decision::Permit);
+}
+
+// ── D-27: signature algorithm id (Ed25519 now; hybrid ML-DSA-65 + Ed25519 reserved for v3) ─────────────────────────
+
+#[test]
+fn reserved_hybrid_algorithm_is_refused_in_v2() {
+    // A capability that declares the reserved v3 hybrid algorithm (re-signed, so only the algorithm is "wrong") is
+    // refused with DENY_VERSION before any other check.
+    let root = key(1);
+    let mut c = cap(&root, 5);
+    c.sig_alg = SIG_ALG_HYBRID_MLDSA65_ED25519;
+    c.signature = root.sign(&c.signing_message()).to_bytes();
+    c.proof_hash = [0; 32];
+    c.proof_hash = Sha256::digest(c.to_canonical_bytes()).into();
+    let gate = CallGate::new(root.verifying_key(), TrustedState::new(5));
+    assert_eq!(gate.execute(&action(vec![c]), NOW), Decision::Deny { reason: DENY_VERSION });
+}
+
+#[test]
+fn algorithm_id_is_covered_by_the_signature_and_the_hash() {
+    let root = key(1);
+    let c = cap(&root, 5);
+    let mut other = c.clone();
+    other.sig_alg = SIG_ALG_HYBRID_MLDSA65_ED25519;
+    assert_ne!(c.signing_message(), other.signing_message());
+    assert_ne!(c.to_canonical_bytes(), other.to_canonical_bytes());
+    assert_ne!(SIG_ALG_ED25519, SIG_ALG_HYBRID_MLDSA65_ED25519);
+}
+
+#[test]
+fn revocation_with_another_algorithm_is_not_installed_nor_honoured() {
+    let root = key(1);
+    let c = cap(&root, 5);
+    let mut r = revocation(&root, content_hash(&c), PROTOCOL_VERSION);
+    r.sig_alg = SIG_ALG_HYBRID_MLDSA65_ED25519;
+    r.signature = root.sign(&r.signing_message()).to_bytes();
+    let mut ts = TrustedState::new(5);
+    assert_eq!(ts.add_revocation(r.clone(), &root.verifying_key()), Err(DENY_VERSION));
+    let ts = TrustedState::with_revocations_unchecked(5, vec![r]);
+    assert_eq!(crate::tcb::engine::verify(&action(vec![c]), &root.verifying_key(), &ts, NOW), Decision::Permit);
+}
+
+#[test]
+fn consent_with_another_algorithm_is_refused() {
+    let root = key(1);
+    let grantor = key(3);
+    let mut cn = consent(&grantor, PROTOCOL_VERSION);
+    cn.sig_alg = SIG_ALG_HYBRID_MLDSA65_ED25519;
+    let mut a = action(vec![cap(&root, 5)]);
+    a.requires_consent = true;
+    a.consent_proofs = vec![cn];
+    a.binding_hash = a.compute_hash();
+    let gate = CallGate::new(root.verifying_key(), TrustedState::new(5));
+    assert_eq!(gate.execute(&a, NOW), Decision::Deny { reason: DENY_VERSION });
+}
+
+// ── D-03: valid iff now < expiry (exclusive) ─────────────────────────────────────────────────────────────────────
+
+#[test]
+fn d03_capability_is_expired_at_its_expiry() {
+    let root = key(1);
+    let gate = CallGate::new(root.verifying_key(), TrustedState::new(5));
+    let a = action(vec![cap(&root, 5)]);
+    assert_eq!(gate.execute(&a, EXPIRY - 1), Decision::Permit);
+    assert_eq!(gate.execute(&a, EXPIRY), Decision::Deny { reason: "capability has expired" });
 }
