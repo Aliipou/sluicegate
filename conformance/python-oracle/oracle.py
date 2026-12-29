@@ -228,6 +228,8 @@ def scenarios():
     add("revoke/other", "revocation", [OWN, ["claim", C(BOT)], ["revoke_all", "eve"]], rd())
     add("revoke/on-resource", "revocation", [OWN, ["claim", C(BOT)], ["claim", C(BOT, R("y"))], ["revoke_on", "bot", "x"]],
         rd(), rd(R("y"), id="b"))
+    add("revoke/then-regrant-longer", "revocation",
+        [OWN, ["claim", C(BOT, exp=50)], ["revoke_all", "bot"], ["claim", C(BOT, exp=99)]], rd())
     add("revoke/then-regrant", "revocation", [OWN, ["claim", C(BOT)], ["revoke_all", "bot"], ["claim", C(BOT)]], rd())
     for n in (1, 2, 3):
         for k in range(n + 1):
@@ -269,22 +271,23 @@ def scenarios():
         return xs[(seed >> 33) % len(xs)]
 
     names = [M("m0"), M("m1"), M("m2"), M("m3"), ALICE, H("m1")]
-    for k in range(400):
+    for k in range(600):
+        epochs = k % 2  # the PyO3 classes have no epoch API: without it in half of them, little would compare
         ops = [["register", M(f"m{i}"), ALICE] for i in range(4) if pick([1, 1, 1, 1, 1, 0])]
         for _ in range(pick([2, 3, 4, 5, 6])):
             c = C(pick(names), R(pick("xxxy"), pick(["file"] * 5 + ["credential"]), pick(["", "", "", "/a", "/a/b"])),
                   pick(["r", "rw", "rwd", "rwd", "rwd", "rd", "d"]), pick([1.0, 1.0, 1.0, 0.9, 0.5]),
-                  pick([None, None, None, None, 0, 60, -60]), pick([1, 1, 2, 3]))
+                  pick([None, None, None, None, 0, 60, -60]), pick([1, 1, 2, 3]) if epochs else 1)
             kind = pick(["claim", "delegate", "delegate", "delegate"])
             ops.append(["claim", c] if kind == "claim" or len(ops) < 5 else ["delegate", c, pick(names)])
         for _ in range(pick([0, 0, 0, 1, 2])):
             ops.append(pick([["revoke_all", "m0"], ["revoke_all", "m1"], ["cascade", "m0"], ["cascade", "m1"],
-                             ["revoke_on", "m0", "x"], ["expire"], ["epoch", 2, None], ["epoch", 3, "m1"]]))
+                             ["revoke_on", "m0", "x"], ["expire"]] + [["epoch", 2, None], ["epoch", 3, "m1"]] * epochs))
         held = [o[1] for o in ops if o[0] in ("claim", "delegate")]
         c = pick(held)
         ask = c["res"] if pick([1, 1, 1, 0]) else pick(held)["res"]
         add(f"mix/{k}", "mix", ops, A(pick([c["h"]] * 4 + names), **{pick(["read", "read", "write", "delegate"]): [ask]},
-                                       min_epoch=pick([0, 0, 0, 2, 3])))
+                                       min_epoch=pick([0, 0, 0, 2, 3]) * epochs))
     return out
 
 
@@ -394,7 +397,7 @@ class Driver:
             return {"ops": ops, "acts": [{"v": "error", "cls": [type(e).__name__]}] * len(acts)}, reg
         return {"ops": ops, "acts": [{"v": "allow" if r.permitted else "deny", "cls": classes(r.violations),
                                       "conf": round(r.confidence, 9), "arb": r.requires_human_arbitration}
-                                     for r in res]}, reg
+                                     for r in res]}, ver.registry
 
 
 def classes(violations):

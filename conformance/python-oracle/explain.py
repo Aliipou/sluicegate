@@ -24,7 +24,7 @@ SURFACE = {
     # tcb::CallGate on real signed chains
     "gate": ["RTYPE", "SCOPE", "PUBLIC", "NO-FLAGS", "NO-OWNER", "NO-DOMINION", "NO-CONFIDENCE", "CHAIN",
              "DEPTH", "SIGN-FREELY", "KEY-ID", "EPOCH-ANY", "BLANK-ID", "PLAN", "CASCADE", "SNAPSHOT",
-             "SWEEP", "RTYPE-ANY", "KIND-ANY"],
+             "SWEEP", "RTYPE-ANY", "KIND-ANY", "CONF-RANGE", "SAME-BYTES"],
 }
 MISSING_RTYPES = {"attention", "identity", "reputation", "behavioral_profile", "autonomous_capital",
                   "biological_telemetry", "digital_twin", "model_derivative"}
@@ -163,9 +163,15 @@ class Model:
         best = max(held, key=lambda x: x["conf"], default=None)
         return best is not None and c["can"] <= best["can"] and c["conf"] <= best["conf"]
 
+    def content(self, s, c):
+        """What a signed proof commits to; two grants with equal content are the same proof."""
+        parent = self.content(s, s.claims[c["parent"]]) if c["by"] and c["parent"] >= 0 else None
+        return (c["h"], c["res"][:3], frozenset(c["can"]), c["exp"], c["epoch"], c["by"], parent)
+
     def signed_chain(self, s, c, min_epoch):
+        dead = {self.content(s, x) for x in s.claims if x["dead"]} if "SAME-BYTES" in self.on else ()
         while True:
-            if not self.valid(c) or c["epoch"] < min_epoch:
+            if not self.valid(c) or self.content(s, c) in dead or c["epoch"] < min_epoch:
                 return False
             if c["by"] is None:
                 return True
@@ -231,7 +237,7 @@ class Model:
     def run(self, v):
         n, ops, seen = len(v["actions"]), [], None
         error = lambda e: {"ops": ops, "acts": [{"v": "error", "cls": [str(e)]}] * n}  # noqa: E731
-        if "NONFINITE" in self.on and any(isinstance(o[1], dict) and isinstance(o[1]["conf"], str) for o in v["ops"]):
+        if "NONFINITE" in self.on and any(o[0] == "claim" and isinstance(o[1]["conf"], str) for o in v["ops"]):
             return error("MALFORMED")
         for op in v["ops"]:
             if op[0] == "snapshot":

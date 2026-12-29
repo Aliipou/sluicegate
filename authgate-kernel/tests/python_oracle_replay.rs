@@ -331,6 +331,6 @@ fn recorded_answers_hold() {
         }
     }
     println!("{compared} answers compared, {skipped} need a frozen clock");
-    assert!(compared > 1400 && (!frozen || skipped == 0), "only {compared} compared, {skipped} skipped");
+    assert!(compared > 1800 && (!frozen || skipped == 0), "only {compared} compared, {skipped} skipped");
     assert!(bad.is_empty(), "{} answers changed:\n{}", bad.len(), bad.join("\n"));
 }
