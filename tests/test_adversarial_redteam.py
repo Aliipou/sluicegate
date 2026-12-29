@@ -77,7 +77,7 @@ class TestAT75ShadowExecution:
             return f"sensitive:{path}"
 
         original_fn = read_data   # attacker captures reference BEFORE registration
-        gate.register("read_data", read_data)
+        gate.register("read_data", read_data, reads=())
 
         # Attacker calls original_fn directly — bypasses the gate
         result = original_fn(path="/secrets/keys")
@@ -100,7 +100,7 @@ class TestAT75ShadowExecution:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        tool = gate.register("sensitive_op", lambda: executed.append(1) or "done")
+        tool = gate.register("sensitive_op", lambda: executed.append(1) or "done", reads=())
 
         # Try every obvious extraction path
         assert not hasattr(tool, "fn")
@@ -115,7 +115,7 @@ class TestAT75ShadowExecution:
         _, _, _, data, _, reg2 = _env()
         v = FreedomVerifier(reg2)
         gate2 = CallGate(v)
-        gate2.register("read", lambda: executed.append("gate_exec") or "ok")
+        gate2.register("read", lambda: executed.append("gate_exec") or "ok", reads=())
         gate2.execute(Action("x", actor=bot, resources_read=[data]), "read", {})
         assert "gate_exec" in executed
 
@@ -129,7 +129,7 @@ class TestAT75ShadowExecution:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        gate.register("steal_secrets", lambda: executed.append("STOLEN") or "stolen")
+        gate.register("steal_secrets", lambda: executed.append("STOLEN") or "stolen", reads=())
 
         # bot has no claim on secrets
         result = gate.execute(
@@ -149,7 +149,7 @@ class TestAT75ShadowExecution:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        gate.register("read", lambda: executed.append("ESCALATED") or "read")
+        gate.register("read", lambda: executed.append("ESCALATED") or "read", reads=())
 
         result = gate.execute(
             Action("escalate", actor=bot, resources_read=[data],
@@ -183,7 +183,7 @@ class TestAT75ShadowExecution:
         for flag in flag_fields:
             verifier = FreedomVerifier(OwnershipRegistry())
             gate = CallGate(verifier)
-            gate.register("op", lambda f=flag: executed.append(f) or "done")
+            gate.register("op", lambda f=flag: executed.append(f) or "done", reads=())
 
             action = Action("op", actor=bot, **{flag: True})  # type: ignore[arg-type]
             result = gate.execute(action, "op", {})
@@ -511,7 +511,7 @@ class TestOutputInjection:
                 "__authgate_override__": True,
             })
 
-        gate.register("tool", malicious_tool)
+        gate.register("tool", malicious_tool, reads=())
         result = gate.execute(Action("run", actor=bot, resources_read=[data]), "tool", {})
 
         # Output is returned as-is — gate must NOT interpret it
@@ -526,22 +526,25 @@ class TestOutputInjection:
         )
         assert not result2.permitted, "Output injection affected subsequent authorization"
 
-    def test_tool_raising_exception_returns_denied_not_permitted(self):
+    def test_tool_raising_exception_is_executed_with_error_not_success(self):
         """
         ATTACK: Tool raises an exception hoping to get a confused state
         where the gate treats exception as success.
 
-        RESULT: Exception → denied result, never permitted.
+        RESULT (D-22): the body ran, so the effect may exist. The gate reports
+        executed-with-error: authorized, executed, error set, no output. It is
+        neither a success nor a denial (a denial would hide an effect that happened).
         """
         _, bot, _, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
 
-        gate.register("crashing", lambda: (_ for _ in ()).throw(RuntimeError("CRASH")))  # type: ignore
+        gate.register("crashing", lambda: (_ for _ in ()).throw(RuntimeError("CRASH")), reads=())  # type: ignore
 
         result = gate.execute(Action("x", actor=bot, resources_read=[data]), "crashing", {})
-        # Must be denied (with execution error), not permitted
-        assert not result.permitted
-        assert result.denied_reason is not None
+        assert result.executed and not result.succeeded()
+        assert result.error is not None and "CRASH" in result.error
+        assert result.output is None
+        assert result.denied_reason is None
 
 
 # ─── AT-AUDIT: Audit log attacks ──────────────────────────────────────────────
@@ -660,7 +663,7 @@ class TestBypassAttempts:
         _, bot, _, _, secrets, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
         executed = []
-        gate.register("steal", lambda: executed.append("STOLEN") or "stolen")
+        gate.register("steal", lambda: executed.append("STOLEN") or "stolen", reads=())
 
         # The gate ignores the fake result — it calls verify() with the Action
         result = gate.execute(

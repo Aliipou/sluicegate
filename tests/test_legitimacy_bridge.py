@@ -30,7 +30,7 @@ def _gate():
         ran.append(path)
         return f"DATA:{path}"
 
-    gate.register("read_sales", read_sales)
+    gate.register("read_sales", read_sales, reads=())
     action = Action("read-sales", actor=bot, resources_read=[sales])
     return gate, action, ran
 

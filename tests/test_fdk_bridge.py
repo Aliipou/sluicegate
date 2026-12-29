@@ -50,7 +50,7 @@ def _build():
         ran.append(path)
         return f"DATA:{path}"
 
-    gate.register("read_sales", read_sales)
+    gate.register("read_sales", read_sales, reads=())
 
     authorized = Action("read-sales", actor=bot, resources_read=[sales])
     unauthorized = Action("read-config", actor=bot, resources_read=[config])

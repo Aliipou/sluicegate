@@ -37,7 +37,7 @@ class TestLangChainCallGateIntegration:
     def test_freedom_tool_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("lc_read", lambda path="": f"lc-data:{path}")
+        gate.register("lc_read", lambda path="": f"lc-data:{path}", reads=())
         # CallGate is a langchain-compatible callable adapter
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "lc_read", {"path": "/data/x"})
@@ -52,7 +52,7 @@ class TestOpenAIAgentsCallGateIntegration:
     def test_openai_middleware_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("openai_fetch", lambda query="": {"role": "tool", "content": f"results:{query}"})
+        gate.register("openai_fetch", lambda query="": {"role": "tool", "content": f"results:{query}"}, reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "openai_fetch", {"query": "test"})
         assert result.permitted
@@ -70,7 +70,7 @@ class TestAnthropicCallGateIntegration:
 
         @gate.register if False else lambda f: f  # adapter pattern: register sync
         def _stub(): ...
-        gate.register("anthropic_tool", lambda input="": f"tool_result:{input}")
+        gate.register("anthropic_tool", lambda input="": f"tool_result:{input}", reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "anthropic_tool", {"input": "hello"})
         assert result.permitted
@@ -84,7 +84,7 @@ class TestAutoGenCallGateIntegration:
     def test_autogen_message_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("autogen_msg", lambda msg="": {"reply": f"received:{msg}"})
+        gate.register("autogen_msg", lambda msg="": {"reply": f"received:{msg}"}, reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "autogen_msg", {"msg": "ping"})
         assert result.permitted
@@ -97,7 +97,7 @@ class TestCrewAICallGateIntegration:
     def test_crewai_task_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("crew_task", lambda goal="": f"completed:{goal}")
+        gate.register("crew_task", lambda goal="": f"completed:{goal}", reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "crew_task", {"goal": "summarize"})
         assert result.permitted
@@ -110,7 +110,7 @@ class TestLangGraphCallGateIntegration:
     def test_langgraph_node_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("graph_node", lambda state=None: {"next_state": "done"})
+        gate.register("graph_node", lambda state=None: {"next_state": "done"}, reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "graph_node", {"state": {"step": 1}})
         assert result.permitted
@@ -123,7 +123,7 @@ class TestDSPyCallGateIntegration:
     def test_dspy_module_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("dspy_predict", lambda inputs=None: {"prediction": "y"})
+        gate.register("dspy_predict", lambda inputs=None: {"prediction": "y"}, reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "dspy_predict", {"inputs": {"x": 1}})
         assert result.permitted
@@ -136,7 +136,7 @@ class TestMCPCallGateIntegration:
     def test_mcp_tool_routes_through_callgate(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register("mcp_call", lambda method="", params=None: {"result": "ok"})
+        gate.register("mcp_call", lambda method="", params=None: {"result": "ok"}, reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]),
                               "mcp_call", {"method": "resources/list"})
         assert result.permitted
@@ -160,7 +160,7 @@ class TestCrossAdapterConsistency:
         """Across every framework, a denied call returns the same denied_reason structure."""
         _, bot, _, secrets, reg = _env()
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
-        gate.register(tool_name, fn)
+        gate.register(tool_name, fn, reads=())
         result = gate.execute(Action("steal", actor=bot, resources_read=[secrets]),
                               tool_name, args)
         assert not result.permitted
@@ -173,7 +173,7 @@ class TestCrossAdapterConsistency:
         gate = CallGate(FreedomVerifier(reg, audit_log=AuditLog()))
         for name in ["lc", "openai", "anthropic", "autogen", "crewai",
                      "langgraph", "dspy", "mcp"]:
-            gate.register(name, lambda n=name: f"result-from-{n}")
+            gate.register(name, lambda n=name: f"result-from-{n}", reads=())
             r = gate.execute(Action(f"a_{name}", actor=bot, resources_read=[data]),
                              name, {})
             assert r.permitted, f"Adapter {name} failed permit path"
@@ -185,7 +185,7 @@ class TestCrossAdapterConsistency:
         audit = AuditLog()
         gate = CallGate(FreedomVerifier(reg, audit_log=audit))
         for name in ["lc", "openai", "anthropic", "autogen"]:
-            gate.register(name, lambda: "ok")
+            gate.register(name, lambda: "ok", reads=())
             gate.execute(Action(f"a_{name}", actor=bot, resources_read=[data]), name, {})
         assert len(audit) == 4
         assert audit.verify_chain()
