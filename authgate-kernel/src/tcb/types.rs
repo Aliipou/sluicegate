@@ -167,7 +167,7 @@ pub struct RevocationProof {
     pub target_proof_hash: Bytes32,
     /// Unix seconds when this revocation was issued.
     pub revoked_at: u64,
-    /// ed25519 signature by root key over `signing_message()` = `version ‖ TAG_REV_SIGN ‖ target ‖ revoked_at(be)`.
+    /// ed25519 signature by root key over `signing_message()` = `version ‖ TAG_REV_SIGN ‖ sig_alg ‖ target ‖ revoked_at(be)`.
     pub signature: Bytes64,
 }
 

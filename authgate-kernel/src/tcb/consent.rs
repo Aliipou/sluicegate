@@ -100,7 +100,7 @@ impl ConsentRecord {
     }
 
     /// Recompute the stable consent identifier from the record's fields.
-    /// SHA-256(version ‖ TAG_CNS_ID ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
+    /// SHA-256(version ‖ TAG_CNS_ID ‖ sig_alg ‖ grantor ‖ grantee ‖ resource_hash ‖ rights(be) ‖ nonce).
     pub fn compute_consent_id(&self) -> Bytes32 {
         let mut h = Sha256::new();
         h.update(signed_preamble(self.version, TAG_CNS_ID, self.sig_alg));
