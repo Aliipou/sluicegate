@@ -1,0 +1,3 @@
+# Pinned: the SMT model gate (formal/smt/authority_smt.py). Install with --require-hashes.
+z3-solver==4.15.4.0 \
+    --hash=sha256:7e103a6f203f505b8b8b8e5c931cc407c95b61556512d4921c1ddc0b3f41b08e
