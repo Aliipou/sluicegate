@@ -23,7 +23,7 @@ SURFACE = {
              "EPSILON", "CASCADE", "SNAPSHOT"],
     # tcb::CallGate on real signed chains
     "gate": ["RTYPE", "SCOPE", "PUBLIC", "NO-FLAGS", "NO-OWNER", "NO-DOMINION", "NO-CONFIDENCE", "CHAIN",
-             "DEPTH", "SIGN-FREELY", "KEY-ID", "EPOCH-ANY", "BLANK-ID", "PLAN", "CASCADE", "SNAPSHOT",
+             "DEPTH", "SIGN-FREELY", "KEY-ID", "EPOCH-ANY", "BLANK-ID", "CASCADE", "SNAPSHOT",
              "SWEEP", "RTYPE-ANY", "KIND-ANY", "CONF-RANGE", "SAME-BYTES"],
 }
 MISSING_RTYPES = {"attention", "identity", "reputation", "behavioral_profile", "autonomous_capital",

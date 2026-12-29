@@ -182,10 +182,16 @@ def scenarios():
             ops[-1] = ["claim", dict(ops[-1][1], by=M(f"m{n - 1}"))]
             add(f"attenuation-forged/{n}/{op}", "attenuation delegation chain", ops, A(M(f"m{n}"), **{op: [R()]}))
         ops = chain(n, **{f"n{n - 1}": {"can": "rw"}})
-        ops[-1] = ["claim", dict(ops[-1][1], by=M(f"m{n - 1}"))]
+        ops[-1] = ["claim", dict(ops[-1][1], by=M(f"m{n - 1}"), can="r")]
         add(f"delegate-right-forged/{n}", "attenuation delegation chain", ops, A(M(f"m{n}"), read=[R()]))
         add(f"attenuation-narrower/{n}", "attenuation delegation chain", chain(n, **{f"n{n}": {"can": "r"}}),
             A(M(f"m{n}"), read=[R()]), A(M(f"m{n}"), write=[R()], id="b"))
+    # the fault sits two links above the leaf: m1's own claim is fine, only m0 is not
+    for what, kw in (("expired", {"exp": -9}), ("lacks-write", {"can": "rd"}), ("cannot-delegate", {"can": "rw"}),
+                     ("other-name", {"res": R("y")}), ("fine", {})):
+        ops = chain(2, n0=kw)
+        ops[-2] = ["claim", dict(ops[-2][1], by=M("m0"))]
+        add(f"grandparent/{what}", "delegation chain attenuation", ops, A(M("m2"), write=[R()]))
     two = [["register", M("m0"), ALICE], OWN]
     root = ["claim", C(M("m0"), can="rwd")]
     add("delegation/no-parent", "delegation", two + [["delegate", C(BOT), M("m0")]], rd())
