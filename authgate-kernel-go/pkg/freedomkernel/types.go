@@ -1,97 +1,71 @@
-// Package freedomkernel provides Go types for the Freedom Kernel wire protocol.
+// Package freedomkernel provides Go types for the Freedom Kernel v2 gate wire protocol.
+// They mirror authgate-kernel/src/gate_wire.rs. All byte fields are hex strings.
 package freedomkernel
 
-// EntityWire mirrors wire.rs EntityWire
-type EntityWire struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"` // "HUMAN" | "MACHINE"
+// ProofWire is one capability proof. ParentHash nil = root-issued.
+type ProofWire struct {
+	ProofHash    string  `json:"proof_hash"`
+	SubjectID    string  `json:"subject_id"`
+	ResourceHash string  `json:"resource_hash"`
+	Rights       uint64  `json:"rights"`
+	Expiry       uint64  `json:"expiry"`
+	Epoch        uint64  `json:"epoch"`
+	ParentHash   *string `json:"parent_hash"`
+	Signature    string  `json:"signature"`
+	IssuerPubkey string  `json:"issuer_pubkey"`
 }
 
-// ResourceWire mirrors wire.rs ResourceWire
-type ResourceWire struct {
-	Name     string `json:"name"`
-	Rtype    string `json:"rtype"`
-	Scope    string `json:"scope,omitempty"`
-	IsPublic bool   `json:"is_public,omitempty"`
-	IfcLabel string `json:"ifc_label,omitempty"`
+// RevocationWire is a root-signed revocation of one proof.
+type RevocationWire struct {
+	TargetProofHash string `json:"target_proof_hash"`
+	RevokedAt       uint64 `json:"revoked_at"`
+	Signature       string `json:"signature"`
 }
 
-// ClaimWire mirrors wire.rs ClaimWire
-type ClaimWire struct {
-	Holder      EntityWire   `json:"holder"`
-	Resource    ResourceWire `json:"resource"`
-	CanRead     bool         `json:"can_read"`
-	CanWrite    bool         `json:"can_write"`
-	CanDelegate bool         `json:"can_delegate"`
-	Confidence  float64      `json:"confidence"`
-	ExpiresAt   *float64     `json:"expires_at,omitempty"`
+// ConsentWire is a grantor-signed consent record.
+type ConsentWire struct {
+	Grantor       string `json:"grantor"`
+	Grantee       string `json:"grantee"`
+	ResourceHash  string `json:"resource_hash"`
+	Rights        uint64 `json:"rights"`
+	ExpiresAt     uint64 `json:"expires_at"`
+	Revocable     bool   `json:"revocable"`
+	Nonce         string `json:"nonce"`
+	ConsentID     string `json:"consent_id"`
+	Signature     string `json:"signature"`
+	GrantorPubkey string `json:"grantor_pubkey"`
 }
 
-// MachineOwnerWire mirrors wire.rs MachineOwnerWire
-type MachineOwnerWire struct {
-	Machine EntityWire `json:"machine"`
-	Owner   EntityWire `json:"owner"`
-}
-
-// OwnershipRegistryWire mirrors wire.rs OwnershipRegistryWire
-type OwnershipRegistryWire struct {
-	Claims        []ClaimWire        `json:"claims"`
-	MachineOwners []MachineOwnerWire `json:"machine_owners"`
-}
-
-// ActionWire mirrors wire.rs ActionWire
+// ActionWire is the sealed canonical action (BindingHash = kernel's compute_hash).
 type ActionWire struct {
-	ActionID                      string         `json:"action_id"`
-	Actor                         EntityWire     `json:"actor"`
-	Description                   string         `json:"description,omitempty"`
-	ResourcesRead                 []ResourceWire `json:"resources_read,omitempty"`
-	ResourcesWrite                []ResourceWire `json:"resources_write,omitempty"`
-	ResourcesDelegate             []ResourceWire `json:"resources_delegate,omitempty"`
-	GovernsHumans                 []EntityWire   `json:"governs_humans,omitempty"`
-	Argument                      string         `json:"argument,omitempty"`
-	IncreasesMachineSovereignty   bool           `json:"increases_machine_sovereignty,omitempty"`
-	ResistsHumanCorrection        bool           `json:"resists_human_correction,omitempty"`
-	BypassesVerifier              bool           `json:"bypasses_verifier,omitempty"`
-	WeakensVerifier               bool           `json:"weakens_verifier,omitempty"`
-	DisablesCorrigibility         bool           `json:"disables_corrigibility,omitempty"`
-	MachineCoalitionDominion      bool           `json:"machine_coalition_dominion,omitempty"`
-	Coerces                       bool           `json:"coerces,omitempty"`
-	Deceives                      bool           `json:"deceives,omitempty"`
-	SelfModificationWeakensVerifier bool         `json:"self_modification_weakens_verifier,omitempty"`
-	MachineCoalitionReducesFreedom  bool         `json:"machine_coalition_reduces_freedom,omitempty"`
+	ActorID          string           `json:"actor_id"`
+	ResourceHash     string           `json:"resource_hash"`
+	RequiredRights   uint64           `json:"required_rights"`
+	CapabilityProofs []ProofWire      `json:"capability_proofs"`
+	RevocationProofs []RevocationWire `json:"revocation_proofs,omitempty"`
+	Nonce            string           `json:"nonce"`
+	Timestamp        uint64           `json:"timestamp"`
+	MinEpoch         uint64           `json:"min_epoch"`
+	RequiresConsent  bool             `json:"requires_consent"`
+	ConsentProofs    []ConsentWire    `json:"consent_proofs,omitempty"`
+	BindingHash      string           `json:"binding_hash"`
 }
 
-// VerificationResult mirrors wire.rs VerificationResultWire
-type VerificationResult struct {
-	ActionID                string   `json:"action_id"`
-	Permitted               bool     `json:"permitted"`
-	Violations              []string `json:"violations"`
-	Warnings                []string `json:"warnings"`
-	Confidence              float64  `json:"confidence"`
-	RequiresHumanArbitration bool    `json:"requires_human_arbitration"`
-	ManipulationScore       float64  `json:"manipulation_score"`
-	Signature               *string  `json:"signature,omitempty"`
-	SigningKey               *string  `json:"signing_key,omitempty"`
-	KeyID                   *string  `json:"key_id,omitempty"`
-	Timestamp               *uint64  `json:"timestamp,omitempty"`
-	Nonce                   *string  `json:"nonce,omitempty"`
+// GateRequest is the input envelope. Now is the caller's clock (Unix seconds).
+type GateRequest struct {
+	RootKey string     `json:"root_key"`
+	Now     uint64     `json:"now"`
+	Action  ActionWire `json:"action"`
 }
 
-// VerifyInput is the input envelope for JSON-based verification
-type VerifyInput struct {
-	Registry OwnershipRegistryWire `json:"registry"`
-	Action   ActionWire            `json:"action"`
-}
-
-// VerifyPlanInput is the input envelope for plan verification
-type VerifyPlanInput struct {
-	Registry OwnershipRegistryWire `json:"registry"`
-	Plan     []ActionWire          `json:"plan"`
-}
-
-// PlanResult is the result of plan verification
-type PlanResult struct {
-	AllPermitted bool                 `json:"all_permitted"`
-	Results      []VerificationResult `json:"results"`
-	BlockedAt    *int                 `json:"blocked_at,omitempty"`
+// GateResponse is the signed decision.
+type GateResponse struct {
+	Permitted   bool    `json:"permitted"`
+	Reason      *string `json:"reason"`
+	BindingHash string  `json:"binding_hash"`
+	Signature   string  `json:"signature"`
+	SigningKey  string  `json:"signing_key"`
+	KeyID       string  `json:"key_id"`
+	Timestamp   uint64  `json:"timestamp"`
+	Nonce       string  `json:"nonce"`
 }

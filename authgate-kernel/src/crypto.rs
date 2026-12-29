@@ -1,4 +1,5 @@
 use std::sync::OnceLock;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey, Signature};
@@ -24,14 +25,28 @@ impl Drop for KeyPair {
 
 static KEY: OnceLock<KeyPair> = OnceLock::new();
 
+/// Unix seconds from the host clock, used only for key metadata and legacy signatures.
+/// wasm32-unknown-unknown has no clock (`SystemTime::now` panics there); it reports 0.
+/// Decisions from the v2 gate are stamped with the caller's `now` instead
+/// (`sign_canonical_at`), so no verdict depends on this value.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn unix_now() -> u64 {
+    0
+}
+
 fn keypair() -> &'static KeyPair {
     KEY.get_or_init(|| {
         let signing_key = SigningKey::generate(&mut OsRng);
         let verifying_key = signing_key.verifying_key();
-        let issued_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let issued_at = unix_now();
         KeyPair {
             signing_key,
             verifying_key,
@@ -74,11 +89,17 @@ fn write_str(buf: &mut Vec<u8>, s: &str) {
 /// Sign a verification result payload.
 /// Returns (signature_hex, verifying_key_hex, key_id, timestamp, nonce_hex).
 pub fn sign_canonical(action_id: &str, permitted: bool, violations: &[String]) -> (String, String, String, u64, String) {
+    sign_canonical_at(action_id, permitted, violations, unix_now())
+}
+
+/// Same as `sign_canonical`, stamped with a caller-supplied timestamp (the v2 gate's `now`).
+pub fn sign_canonical_at(
+    action_id: &str,
+    permitted: bool,
+    violations: &[String],
+    ts: u64,
+) -> (String, String, String, u64, String) {
     let kp = keypair();
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
     let mut nonce = [0u8; 16];
     OsRng.fill_bytes(&mut nonce);
     let payload = canonical_bytes(action_id, permitted, violations, ts, &nonce);

@@ -337,8 +337,7 @@ impl FreedomVerifier {
             registry_wire(&inner)
         };
         let mut r = crate::engine::verify(&reg_w, &action_wire(&action));
-        crate::ffi::attach_signature(&mut r)
-            .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
+        attach_signature(&mut r);
         let result = wire_to_result(r);
         if let Some(ref log) = self.audit_log {
             let result_obj = Py::new(py, result.clone())?;
@@ -346,4 +345,16 @@ impl FreedomVerifier {
         }
         Ok(result)
     }
+}
+
+/// Sign a legacy (v1 claims engine) verdict with the kernel's process key.
+/// Moved here from `ffi.rs`: the C ABI no longer serves the legacy engine (D-20).
+fn attach_signature(r: &mut wire::VerificationResultWire) {
+    let (sig, vk, kid, ts, nonce) =
+        crate::crypto::sign_canonical(&r.action_id, r.permitted, &r.violations);
+    r.signature = Some(sig);
+    r.signing_key = Some(vk);
+    r.key_id = Some(kid);
+    r.timestamp = Some(ts);
+    r.nonce = Some(nonce);
 }

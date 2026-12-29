@@ -30,6 +30,8 @@ pub mod engine;
 #[cfg(feature = "python")]
 pub mod entities;
 pub mod ffi;
+/// JSON wire for the v2 TCB gate; the one entry point the bindings call (D-20, NOT in TCB).
+pub mod gate_wire;
 #[cfg(test)]
 mod binding_guard_tests;
 pub mod goal_tree;
@@ -66,23 +68,15 @@ mod python_bindings {
     use crate::registry::{ConflictRecord, OwnershipRegistry};
     use crate::verifier::{Action, FreedomVerifier, VerificationResult};
 
-    /// Verify an action against a registry using the JSON wire format.
+    /// Verify a v2 canonical action through the TCB `CallGate` (D-20).
     ///
-    /// `input_json` must be:
-    ///   `{"registry": <OwnershipRegistryWire>, "action": <ActionWire>}`
-    ///
-    /// Returns a JSON string (`VerificationResultWire`) with an ed25519 signature.
-    /// Works identically to `FreedomVerifier.verify_signed()` but speaks pure JSON —
-    /// usable from any language that can call the Python extension or the C ABI.
+    /// `input_json`: `{"root_key": hex, "now": u64, "action": <canonical action>}`, see
+    /// `gate_wire`. Returns the signed decision as JSON. The same function backs the C ABI
+    /// (`freedom_kernel_verify`) and wasm (`gate_execute_json_wasm`). The legacy
+    /// `verify_json` (claims engine) is no longer exported.
     #[pyfunction]
-    fn verify_json(input_json: &str) -> PyResult<String> {
-        let vi: crate::wire::VerifyInput = serde_json::from_str(input_json)
-            .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-        let mut r = crate::engine::verify(&vi.registry, &vi.action);
-        crate::ffi::attach_signature(&mut r)
-            .map_err(pyo3::exceptions::PyRuntimeError::new_err)?;
-        serde_json::to_string(&r)
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))
+    fn gate_execute_json(input_json: &str) -> PyResult<String> {
+        crate::gate_wire::execute_json(input_json).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Return this kernel instance's ed25519 verifying key (hex, 64 chars).
@@ -106,7 +100,7 @@ mod python_bindings {
         m.add_class::<Action>()?;
         m.add_class::<VerificationResult>()?;
         m.add_class::<FreedomVerifier>()?;
-        m.add_function(wrap_pyfunction!(verify_json, m)?)?;
+        m.add_function(wrap_pyfunction!(gate_execute_json, m)?)?;
         m.add_function(wrap_pyfunction!(kernel_pubkey, m)?)?;
         Ok(())
     }
