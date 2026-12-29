@@ -38,6 +38,17 @@ Tags (16 bytes each, pairwise distinct): `SG2/cap.signing.`, `SG2/cap.content.`,
   - It is not keyed. A key would need a secret shared by the adapter, which computes the hash, and the kernel. The
     adapter is untrusted, so a key would add no security. The hash is a tamper-evidence check between adapter and
     kernel, not an authenticator.
+- **D-29: consent trust anchor** (port of 1a9b9ee). Before, `verify_consent` checked only that some key signed: the
+  key is embedded in the record, so anyone could mint a keypair and consent for themselves. A consent now also needs
+  `consent_grantor_authorised`:
+  - the grantor is not the actor;
+  - the bundle holds a proof for the grantor over the same resource, carrying `RIGHT_CONSENT_GRANT` (`1 << 8`);
+  - that proof holds every right the consent grants;
+  - that proof chains to the root (`validate_chain`, with the host's `min_epoch` and `now`).
+
+  There is no wire change, but adapters must bundle the grantor's authority proof. **This changes behaviour:**
+  self-signed and stranger-signed consents are now denied. The consent model in the engine Verus proof (#40) does not
+  state this yet.
 
 ## Migration
 
@@ -52,6 +63,8 @@ Tags (16 bytes each, pairwise distinct): `SG2/cap.signing.`, `SG2/cap.content.`,
    `signing_message()` and recomputing `proof_hash` / `consent_id` (both changed). A v1 token is refused with
    `DENY_VERSION`; a v1 signature relabelled as version 2 fails signature verification.
 4. **Sandbox.** `SandboxedExecutor::new(root_key, state)` takes the `TrustedState` too.
+5. **Consent grantors (D-29).** Issue each grantor a root-chained capability with `RIGHT_CONSENT_GRANT` and the
+   rights it may consent to, and bundle it in `capability_proofs` next to the actor's.
 
 There is no dual-stack mode: a v1 object is never accepted after the upgrade.
 

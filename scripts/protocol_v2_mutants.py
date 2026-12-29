@@ -42,6 +42,25 @@ MUTANTS = [
     ("expiry_inclusive", "src/tcb/engine.rs",
      "        if cap.expiry <= now {\n",
      "        if cap.expiry < now {\n"),
+    # D-29 consent trust anchor (port of 1a9b9ee): each guard of consent_grantor_authorised removed in turn
+    ("consent_no_anchor", "src/tcb/engine.rs",
+     "            if !consent_grantor_authorised(c, action, root_key, min_epoch, now) {\n",
+     "            if false && !consent_grantor_authorised(c, action, root_key, min_epoch, now) {\n"),
+    ("consent_self_grant", "src/tcb/engine.rs",
+     "    if c.grantor == action.actor_id {\n        return false;\n    }\n",
+     ""),
+    ("consent_no_grant_right", "src/tcb/engine.rs",
+     "            && (g.rights & RIGHT_CONSENT_GRANT) != 0\n",
+     ""),
+    ("consent_more_than_held", "src/tcb/engine.rs",
+     "            && (g.rights & c.rights) == c.rights\n",
+     ""),
+    ("consent_any_resource", "src/tcb/engine.rs",
+     "            && g.resource_hash == c.resource_hash\n",
+     ""),
+    ("consent_unchained_authority", "src/tcb/engine.rs",
+     "            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()\n",
+     ""),
 ]
 
 

@@ -10,7 +10,7 @@
 use authgate_kernel::tcb::call_gate::{CallGate, TrustedState};
 use authgate_kernel::tcb::consent::ConsentRecord;
 use authgate_kernel::tcb::types::{
-    CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, RIGHT_DELEGATE,
+    CanonicalAction, CapabilityProof, Decision, IssuerRef, RevocationProof, RIGHT_CONSENT_GRANT, RIGHT_DELEGATE,
     RIGHT_READ,
 };
 use ed25519_dalek::{Signer, SigningKey};
@@ -199,12 +199,14 @@ fn consent_control_honest_consent_permitted_and_revocation_denies() {
     let grantor = key();
     let gate = Gate(root.verifying_key());
     let leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
+    // D-29: the grantor must hold root-chained RIGHT_CONSENT_GRANT authority over the resource.
+    let auth = cap(&root, IssuerRef::Root, sid(&grantor), RIGHT_READ | RIGHT_CONSENT_GRANT);
     let c = consent(&grantor);
     assert!(gate
-        .execute(&action(vec![leaf.clone()], vec![], vec![c.clone()]), NOW)
+        .execute(&action(vec![leaf.clone(), auth.clone()], vec![], vec![c.clone()]), NOW)
         .is_permit());
     let rev = revocation(&root, c.consent_id);
-    let d = gate.execute(&action(vec![leaf], vec![rev], vec![c]), NOW);
+    let d = gate.execute(&action(vec![leaf, auth], vec![rev], vec![c]), NOW);
     assert!(!d.is_permit(), "revoked consent permitted: {d:?}");
 }
 
@@ -214,6 +216,8 @@ fn revoked_consent_with_relabelled_consent_id_stays_denied() {
     let grantor = key();
     let gate = Gate(root.verifying_key());
     let leaf = cap(&root, IssuerRef::Root, ACTOR, RIGHT_READ);
+    // D-29: keep the grantor authorised, so the denials below come from the revocation, not the anchor.
+    let auth = cap(&root, IssuerRef::Root, sid(&grantor), RIGHT_READ | RIGHT_CONSENT_GRANT);
     let c = consent(&grantor);
     let rev = revocation(&root, c.consent_id);
 
@@ -221,7 +225,7 @@ fn revoked_consent_with_relabelled_consent_id_stays_denied() {
     let mut relabelled = c.clone();
     relabelled.consent_id = [0xEE; 32];
     let d = gate.execute(
-        &action(vec![leaf.clone()], vec![rev.clone()], vec![relabelled]),
+        &action(vec![leaf.clone(), auth.clone()], vec![rev.clone()], vec![relabelled]),
         NOW,
     );
     assert!(
@@ -234,7 +238,7 @@ fn revoked_consent_with_relabelled_consent_id_stays_denied() {
     let mut resigned = c.clone();
     resigned.consent_id = [0xEE; 32];
     resigned.signature = grantor.sign(&resigned.signing_message()).to_bytes();
-    let d = gate.execute(&action(vec![leaf], vec![rev], vec![resigned]), NOW);
+    let d = gate.execute(&action(vec![leaf, auth], vec![rev], vec![resigned]), NOW);
     assert!(
         !d.is_permit(),
         "re-signed relabelled revoked consent permitted: {d:?}"

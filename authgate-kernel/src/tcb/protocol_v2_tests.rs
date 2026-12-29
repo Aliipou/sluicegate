@@ -343,11 +343,22 @@ fn consent(grantor: &SigningKey, version: u8) -> ConsentRecord {
     c
 }
 
+/// D-29: a consent counts only if its grantor holds a root-chained proof carrying RIGHT_CONSENT_GRANT over the resource.
+fn grantor_auth(root: &SigningKey, grantor: &SigningKey) -> CapabilityProof {
+    let mut p = cap(root, 5);
+    p.subject_id = Sha256::digest(grantor.verifying_key().to_bytes()).into();
+    p.rights = RIGHT_READ | RIGHT_CONSENT_GRANT;
+    p.signature = root.sign(&p.signing_message()).to_bytes();
+    p.proof_hash = [0; 32];
+    p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
+    p
+}
+
 #[test]
 fn v1_consent_is_rejected_with_a_version_error() {
     let root = key(1);
     let grantor = key(4);
-    let mut a = action(vec![cap(&root, 5)]);
+    let mut a = action(vec![cap(&root, 5), grantor_auth(&root, &grantor)]);
     a.requires_consent = true;
     a.consent_proofs = vec![consent(&grantor, 1)];
     a.binding_hash = a.compute_hash();
