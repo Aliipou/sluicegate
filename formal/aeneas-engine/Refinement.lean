@@ -44,10 +44,13 @@ def isOkR {α β} : core.result.Result α β → Bool
 def capsL (a : CA) : List CP := a.capability_proofs.val
 def consL (a : CA) : List CR := a.consent_proofs.val
 
-/-- Layer 0: protocol version 2 everywhere (`PROTOCOL_VERSION`). -/
+/-- Layer 0: protocol version 2 everywhere (`PROTOCOL_VERSION`) and the Ed25519 algorithm id (`SIG_ALG_ED25519 = 1`,
+D-27) on every capability and consent. -/
+def capFmt (c : CP) : Bool := decide (c.version = 2#u8) && decide (c.sig_alg = 1#u8)
+def consFmt (c : CR) : Bool := decide (c.version = 2#u8) && decide (c.sig_alg = 1#u8)
+
 def versionsOk (a : CA) : Bool :=
-  decide (a.version = 2#u8) && (capsL a).all (fun c => decide (c.version = 2#u8)) &&
-  (consL a).all (fun c => decide (c.version = 2#u8))
+  decide (a.version = 2#u8) && (capsL a).all capFmt && (consL a).all consFmt
 
 /-- `validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now)` is `Ok` (D3: it takes the `Vec`). -/
 def chainOk (a : CA) (rk : VK) (me now : Std.U64) (c : CP) : Bool :=
@@ -57,7 +60,7 @@ def isActor (a : CA) (c : CP) : Bool := decide (c.subject_id = a.actor_id)
 
 /-- Layer 2 for one cap issued to the actor, in code order: resource, expiry, epoch, chain, rights. -/
 def capPasses (a : CA) (rk : VK) (me now : Std.U64) (c : CP) : Bool :=
-  decide (c.resource_hash = a.resource_hash) && decide (now.val ≤ c.expiry.val) &&
+  decide (c.resource_hash = a.resource_hash) && decide (now.val < c.expiry.val) &&
   decide (me.val ≤ c.epoch.val) && chainOk a rk me now c &&
   decide ((c.rights &&& a.required_rights) = a.required_rights)
 
@@ -65,7 +68,7 @@ def capOk (a : CA) (rk : VK) (me now : Std.U64) (c : CP) : Bool := !isActor a c 
 
 /-- `verify_revocation_sig`: a v2 revocation whose signature the root key verifies (oracle). -/
 def revOk (r : RP) (rk : VK) : Bool :=
-  decide (r.version = 2#u8) && tcb.engine.revocation_signature_ok_pure r rk
+  decide (r.version = 2#u8) && decide (r.sig_alg = 1#u8) && tcb.engine.revocation_signature_ok_pure r rk
 
 /-- Layer 3: some cap's content hash is the revocation's target. -/
 def targets (caps : List CP) (r : RP) : Bool :=
@@ -78,7 +81,7 @@ def revoked (rk : VK) (caps : List CP) (revs : List RP) : Bool :=
 def consentRecordOk (c : CR) (actor res : Std.Array Std.U8 32#usize) (req now : Std.U64) : Bool :=
   decide (c.grantor = tcb.consent.grantor_key_id_pure c) && decide (c.grantee = actor) &&
   decide (c.resource_hash = res) && decide ((c.rights &&& req) = req) &&
-  (decide (c.expires_at = 0#u64) || decide (now.val ≤ c.expires_at.val)) &&
+  (decide (c.expires_at = 0#u64) || decide (now.val < c.expires_at.val)) &&
   decide (c.consent_id = tcb.consent.ConsentRecord.compute_consent_id_pure c) &&
   tcb.consent.consent_signature_ok_pure c
 
@@ -137,17 +140,17 @@ theorem any_drop_end {α} (l : List α) (p : α → Bool) (i : Nat) (h : l.lengt
 theorem verify_revocation_sig_spec (r : RP) (rk : VK) :
     WP.spec (tcb.engine.verify_revocation_sig r rk) (fun b => b = revOk r rk) := by
   unfold tcb.engine.verify_revocation_sig
-  simp only [tcb.engine.revocation_signature_ok, tcb.types.PROTOCOL_VERSION, bind_ok, bind_tc_ok]
-  by_cases hv : r.version = 2#u8 <;> simp_all [revOk]
+  simp only [tcb.engine.revocation_signature_ok, tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, bind_ok, bind_tc_ok]
+  by_cases hv : r.version = 2#u8 <;> by_cases ha : r.sig_alg = 1#u8 <;> simp_all [revOk]
 
 /-- `all_caps_v2(caps)` / `all_consents_v2(cs)`: generic "every element has version 2" scan. -/
 theorem all_caps_v2_spec (caps : Slice CP) :
-    WP.spec (tcb.engine.all_caps_v2 caps) (fun b => b = caps.val.all (fun c => decide (c.version = 2#u8))) := by
+    WP.spec (tcb.engine.all_caps_v2 caps) (fun b => b = caps.val.all capFmt) := by
   unfold tcb.engine.all_caps_v2
   try unfold tcb.engine.all_caps_v2_loop
   apply loop.spec_decr_nat (measure := fun (j : Std.Usize) => caps.length - j.val)
     (inv := fun j => j.val ≤ caps.length ∧
-      (caps.val.drop j.val).all (fun c => decide (c.version = 2#u8)) = caps.val.all (fun c => decide (c.version = 2#u8)))
+      (caps.val.drop j.val).all capFmt = caps.val.all capFmt)
   · intro j ⟨hle, hinv⟩
     unfold tcb.engine.all_caps_v2_loop.body
     try dsimp only
@@ -157,24 +160,24 @@ theorem all_caps_v2_spec (caps : Slice CP) :
       have hdrop := drop_cons_get caps.val j.val hlt
       rw [← hxv] at hdrop
       rw [hdrop] at hinv
-      by_cases hv : x.version = 2#u8
+      by_cases hv : (decide (x.version = 2#u8) && decide (x.sig_alg = 1#u8)) = true
       · obtain ⟨j2, hj2, hj2v⟩ := eq_ok_of_spec (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac))
         have hj2e : j2.val = j.val + 1 := by scalar_tac
-        simp_all [tcb.types.PROTOCOL_VERSION]
+        simp_all [tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, capFmt, consFmt]
         constructor <;> omega
-      · simp_all [tcb.types.PROTOCOL_VERSION]
+      · simp_all [tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, capFmt, consFmt]
     · have hc : ¬ (j < Slice.len caps) := by show ¬ (j.val < (Slice.len caps).val); rw [Slice.len_val]; exact hlt
       have hend : caps.val.drop j.val = [] := List.drop_eq_nil_of_le (by omega)
       simp_all
   · exact ⟨by simp, by simp⟩
 
 theorem all_consents_v2_spec (cs : Slice CR) :
-    WP.spec (tcb.engine.all_consents_v2 cs) (fun b => b = cs.val.all (fun c => decide (c.version = 2#u8))) := by
+    WP.spec (tcb.engine.all_consents_v2 cs) (fun b => b = cs.val.all consFmt) := by
   unfold tcb.engine.all_consents_v2
   try unfold tcb.engine.all_consents_v2_loop
   apply loop.spec_decr_nat (measure := fun (j : Std.Usize) => cs.length - j.val)
     (inv := fun j => j.val ≤ cs.length ∧
-      (cs.val.drop j.val).all (fun c => decide (c.version = 2#u8)) = cs.val.all (fun c => decide (c.version = 2#u8)))
+      (cs.val.drop j.val).all consFmt = cs.val.all consFmt)
   · intro j ⟨hle, hinv⟩
     unfold tcb.engine.all_consents_v2_loop.body
     try dsimp only
@@ -184,12 +187,12 @@ theorem all_consents_v2_spec (cs : Slice CR) :
       have hdrop := drop_cons_get cs.val j.val hlt
       rw [← hxv] at hdrop
       rw [hdrop] at hinv
-      by_cases hv : x.version = 2#u8
+      by_cases hv : (decide (x.version = 2#u8) && decide (x.sig_alg = 1#u8)) = true
       · obtain ⟨j2, hj2, hj2v⟩ := eq_ok_of_spec (Usize.add_spec (x := j) (y := 1#usize) (by scalar_tac))
         have hj2e : j2.val = j.val + 1 := by scalar_tac
-        simp_all [tcb.types.PROTOCOL_VERSION]
+        simp_all [tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, capFmt, consFmt]
         constructor <;> omega
-      · simp_all [tcb.types.PROTOCOL_VERSION]
+      · simp_all [tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, capFmt, consFmt]
     · have hc : ¬ (j < Slice.len cs) := by show ¬ (j.val < (Slice.len cs).val); rw [Slice.len_val]; exact hlt
       have hend : cs.val.drop j.val = [] := List.drop_eq_nil_of_le (by omega)
       simp_all
@@ -408,7 +411,7 @@ theorem verify_spec (a : CA) (rk : VK) (me : Std.U64) (revs : Slice RP) (now : S
     (Slice.from (capsL a) (by first | exact a.capability_proofs.property | scalar_tac)))
   obtain ⟨vn, hvn, hvnv⟩ := eq_ok_of_spec (all_consents_v2_spec
     (Slice.from (consL a) (by first | exact a.consent_proofs.property | scalar_tac)))
-  simp only [tcb.types.CanonicalAction.verify_binding, tcb.types.PROTOCOL_VERSION, bind_ok, bind_tc_ok]
+  simp only [tcb.types.CanonicalAction.verify_binding, tcb.types.PROTOCOL_VERSION, tcb.types.SIG_ALG_ED25519, bind_ok, bind_tc_ok]
   by_cases hv : versionsOk a = false
   · simp_all [permits, versionsOk, isPermit, capsL, consL, alloc.vec.Vec.deref, Slice.from_val]
     all_goals (first | (split <;> simp_all [isPermit, versionsOk]) | skip)

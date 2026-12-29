@@ -24,7 +24,7 @@ env:
     e_no_binding e_no_actor_filter e_no_resource e_no_expiry e_expiry_boundary e_no_epoch e_no_chain e_chain_epoch_0
     e_no_rights e_weaken_rights e_no_actor_cap e_no_revocation e_revocation_unsigned e_revocation_stored_hash
     e_no_consent e_consent_revocation_ignored e_consent_nonrevocable_revoked
-    e_no_action_version e_no_cap_version e_no_consent_version e_v1_revocation_honoured
+    e_no_action_version e_no_cap_version e_no_cap_alg e_no_consent_version e_v1_revocation_honoured e_rev_other_alg_honoured
     c_no_grantor c_no_grantee c_no_resource c_no_rights c_no_expiry c_zero_expiry_expires c_no_consent_id c_no_signature
 
 jobs:
