@@ -48,7 +48,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from authgate.adapters._declared import require_declared
+from authgate.adapters._declared import require_declared, require_verifier
 from authgate.errors import AuthgateError
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
@@ -113,6 +113,7 @@ class CrewAIKernelGate:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_verifier(fn.__name__, self.verifier)
                 require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
                 action_id = f"crewai:{fn.__name__}"
                 result = self.verify(
@@ -156,6 +157,7 @@ class CrewAIKernelGate:
             original = getattr(task, attr, None)
             if original is not None and callable(original):
                 def _guarded(*args: Any, _orig=original, _attr=attr, **kwargs: Any) -> Any:
+                    require_verifier(task_desc, gate.verifier)
                     require_declared(task_desc, resources_read, resources_write, resources_delegate, flags=flags)
                     action_id = f"crewai-task:{id(task)}"
                     result = gate.verify(

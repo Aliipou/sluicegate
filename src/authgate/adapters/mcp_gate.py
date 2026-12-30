@@ -29,6 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from authgate.adapters._declared import require_verifier
 from authgate.kernel.entities import Entity, Resource
 from authgate.kernel.verifier import Action, FreedomVerifier, VerificationResult
 
@@ -76,6 +77,7 @@ class MCPGate:
         Verify an MCP tool call. Returns MCPGateResult.
         Call result.raise_if_blocked() to enforce the decision.
         """
+        require_verifier(call.tool_name, self._verifier)
         if call.resources_read is None and call.resources_write is None and call.resources_execute is None:
             reason = "no resources are declared for this call"
             return MCPGateResult(

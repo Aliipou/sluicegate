@@ -63,8 +63,16 @@ def test_freedom_tool_subclass_without_langchain_installed(monkeypatch):
     monkeypatch.setitem(sys.modules, "langchain_core", None)
     monkeypatch.setitem(sys.modules, "langchain_core.tools", None)
 
+    # Setup changed on purpose 2026-12-30 (owner decision): the tool had no verifier and ran
+    # unchecked. What this test expects is the same as before.
+    reg = OwnershipRegistry()
+    reg.register_machine(_machine(), _human())
+
     class NoLangChainTool(FreedomTool):
         name = "nlc"
+        kernel_verifier = FreedomVerifier(reg)
+        kernel_agent = _machine()
+        kernel_resources_read = []
 
         def _run(self, x):
             return x + 1

@@ -38,7 +38,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from authgate.adapters._declared import require_declared
+from authgate.adapters._declared import require_declared, require_verifier
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -97,6 +97,7 @@ class OpenAIKernelMiddleware:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_verifier(fn.__name__, self.verifier)
                 require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
                 result = self.check(
                     action_id=f"{self.agent.name}:{fn.__name__}",

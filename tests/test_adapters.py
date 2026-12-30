@@ -1,4 +1,6 @@
 """Adapter tests — OpenAI, Anthropic, Grok, LangChain, AutoGen."""
+from unittest.mock import Mock
+
 import pytest
 
 from authgate.adapters.anthropic import AnthropicKernelAdapter
@@ -127,9 +129,13 @@ def test_anthropic_check_block_raises_on_unknown_tool():
         id = "b2"
         name = "write_secret"
 
-    # Unknown tool has no resources, so kernel A4 check still passes (bot has owner)
-    # but it has no resource claims to deny either — should be permitted
-    adapter.check_block(_Block())
+    # Changed on purpose 2026-12-30 (owner decision): this test used to expect a permit for a
+    # tool that is not in the map, against its own name. That fixed a fail-open.
+    effect = Mock()
+    with pytest.raises(PermissionError, match="no resources are declared"):
+        adapter.check_block(_Block())
+        effect()
+    effect.assert_not_called()
 
 
 def test_anthropic_tool_definitions():

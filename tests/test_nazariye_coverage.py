@@ -270,9 +270,13 @@ def test_langgraph_node_with_and_without_mapper():
     bot = _machine_with_claim(reg, alice, res)
     verifier = FreedomVerifier(reg)
 
-    # No mapper -> only flags/ownership checked, node runs
-    node = FreedomGraphNode("plain", lambda s: s + "!", verifier, bot)
-    assert node("hi") == "hi!"
+    # No mapper: refused, and the node is not called.
+    # Changed on purpose 2026-12-30 (owner decision): this used to expect "hi!", which fixed a fail-open.
+    body = Mock(return_value="hi!")
+    node = FreedomGraphNode("plain", body, verifier, bot)
+    with pytest.raises(PermissionError, match="no resources are declared"):
+        node("hi")
+    body.assert_not_called()
 
     # Mapper grants reads it holds -> permitted
     node_mapped = FreedomGraphNode(

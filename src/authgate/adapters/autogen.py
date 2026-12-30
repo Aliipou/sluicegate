@@ -55,7 +55,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from authgate.adapters._declared import require_declared
+from authgate.adapters._declared import require_declared, require_verifier
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -119,6 +119,7 @@ class AutoGenKernelAdapter:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_verifier(fn.__name__, self.verifier)
                 require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
                 self.check(
                     action_id=f"{self.agent_entity.name}:{fn.__name__}",
@@ -171,6 +172,7 @@ class AutoGenKernelAdapter:
         resource_map = resource_map or {}
         name = message.get("name", "unknown")
         reads, writes = resource_map.get(name, (None, None))
+        require_verifier(name, self.verifier)
         require_declared(name, reads, writes)
         return self.check(
             action_id=name,

@@ -5,6 +5,12 @@ from collections.abc import Mapping
 from typing import Any
 
 
+def require_verifier(name: str, verifier: Any) -> None:
+    """Raise PermissionError if there is nothing that could verify the call."""
+    if verifier is None:
+        raise PermissionError(f"'{name}' is blocked: no verifier is configured")
+
+
 def require_declared(name: str, *resources: Any, flags: Mapping[str, bool] | None = None) -> None:
     """
     Raise PermissionError if every resource list is None.

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from authgate.adapters._declared import require_declared, require_verifier
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -57,14 +58,17 @@ class AnthropicKernelAdapter:
         Args:
             block: An object with .type == "tool_use", .id, .name attributes.
         """
-        reads, writes = self.resource_map.get(block.name, ([], []))
+        # The model chooses block.name, so a name outside the map is refused, not checked against nothing.
+        reads, writes = self.resource_map.get(block.name, (None, None))
+        require_verifier(block.name, self.verifier)
+        require_declared(block.name, reads, writes)
         result = self.verifier.verify(
             Action(
                 action_id=block.id,
                 actor=self.agent,
                 description=f"tool:{block.name}",
-                resources_read=list(reads),
-                resources_write=list(writes),
+                resources_read=list(reads or []),
+                resources_write=list(writes or []),
             )
         )
         if not result.permitted:

@@ -71,7 +71,9 @@ class DSPyKernelGate:
         Run the capability gate for a DSPy invocation.
         Raises KernelDeniedError if the action is not permitted.
         """
+        from authgate.adapters._declared import require_verifier
         from authgate.kernel.verifier import Action
+        require_verifier(action_id, self._verifier)
         action = Action(
             action_id=f"{self._prefix}-{action_id}",
             actor=self._actor,
