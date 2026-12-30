@@ -2,7 +2,6 @@
 ///
 /// No registry. All authority lives in signed capability proofs.
 /// The root key is passed into verify() — no global state, no singleton.
-use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
@@ -200,6 +199,9 @@ impl CanonicalAction {
         computed.ct_eq(&self.binding_hash).into()
     }
 }
+
+// Down here so that the line numbers in mutants-allowlist.txt stay true.
+use ed25519_dalek::{Signature, VerifyingKey};
 
 /// D-23 + rv53: a key the TCB accepts as a signer is a non-identity point of the prime-order
 /// subgroup. `VerifyingKey::from_bytes` also loads `A + T` (T of order 8, not "weak"): the secret
