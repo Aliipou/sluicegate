@@ -128,6 +128,12 @@ class MCPGate:
         def gated(*args: Any, **kwargs: Any) -> Any:
             reads, writes, executes = [], [], []
             if resource_mapper is not None:
+                if args:
+                    # The mapper sees keyword arguments only.
+                    raise PermissionError(
+                        f"MCP tool '{tool_name}' blocked: positional arguments are not "
+                        "visible to the resource mapper; pass them by name"
+                    )
                 reads, writes, executes = resource_mapper(tool_name, kwargs)
             self.call_tool(
                 tool_name, kwargs,

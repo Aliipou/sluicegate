@@ -26,7 +26,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from authgate import __version__
 from authgate import health_check as runtime_health
@@ -82,20 +82,25 @@ def require_admin(
 
 # ------------ request/response models ----------------------------------
 
-class EntityModel(BaseModel):
+class StrictModel(BaseModel):
+    """Request body that refuses a field it does not know, instead of dropping it."""
+    model_config = ConfigDict(extra="forbid")
+
+
+class EntityModel(StrictModel):
     name: str
     kind: str = Field(..., pattern="^(HUMAN|MACHINE)$")
     identity_token: str | None = None
 
 
-class ResourceModel(BaseModel):
+class ResourceModel(StrictModel):
     name: str
     rtype: str
     scope: str = ""
     is_public: bool = False
 
 
-class ClaimRequest(BaseModel):
+class ClaimRequest(StrictModel):
     holder: EntityModel
     resource: ResourceModel
     can_read: bool = True
@@ -104,7 +109,7 @@ class ClaimRequest(BaseModel):
     confidence: float = Field(1.0, ge=0.0, le=1.0)
 
 
-class DelegateRequest(BaseModel):
+class DelegateRequest(StrictModel):
     """Attenuating grant: machine receives a subset of the human owner's rights."""
     holder: EntityModel  # MACHINE
     resource: ResourceModel
@@ -114,12 +119,12 @@ class DelegateRequest(BaseModel):
     confidence: float = Field(1.0, ge=0.0, le=1.0)
 
 
-class MachineRequest(BaseModel):
+class MachineRequest(StrictModel):
     machine: EntityModel
     owner: EntityModel
 
 
-class ActionRequest(BaseModel):
+class ActionRequest(StrictModel):
     action_id: str
     actor: EntityModel
     description: str = ""
@@ -134,6 +139,10 @@ class ActionRequest(BaseModel):
     weakens_verifier: bool = False
     disables_corrigibility: bool = False
     machine_coalition_dominion: bool = False
+    coerces: bool = False
+    deceives: bool = False
+    self_modification_weakens_verifier: bool = False
+    machine_coalition_reduces_freedom: bool = False
 
 
 class VerificationResponse(BaseModel):
@@ -147,7 +156,7 @@ class VerificationResponse(BaseModel):
     summary: str
 
 
-class ArbitrateRequest(BaseModel):
+class ArbitrateRequest(StrictModel):
     conflict_index: int
     winner_name: str
 
@@ -315,6 +324,12 @@ def verify_action(
     v: Annotated[ExtendedFreedomVerifier, Depends(get_verifier)],
 ) -> VerificationResponse:
     from authgate.kernel.verifier import Action
+    # Whether a resource is public is trusted state; the caller cannot declare it.
+    if any(
+        r.is_public
+        for r in (*req.resources_read, *req.resources_write, *req.resources_delegate)
+    ):
+        raise HTTPException(status_code=422, detail="is_public cannot be set by the caller")
     actor = _to_entity(req.actor)
     action = Action(
         action_id=req.action_id,
@@ -331,6 +346,10 @@ def verify_action(
         weakens_verifier=req.weakens_verifier,
         disables_corrigibility=req.disables_corrigibility,
         machine_coalition_dominion=req.machine_coalition_dominion,
+        coerces=req.coerces,
+        deceives=req.deceives,
+        self_modification_weakens_verifier=req.self_modification_weakens_verifier,
+        machine_coalition_reduces_freedom=req.machine_coalition_reduces_freedom,
     )
     result = v.verify(action)
     _metrics["permit" if result.permitted else "deny"] += 1

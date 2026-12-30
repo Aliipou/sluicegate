@@ -23,7 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import Any, NoReturn
 
 
 def _load_json(path: str, label: str) -> dict[str, Any]:
@@ -81,6 +81,29 @@ def _build_registry_from_dict(data: dict[str, Any]):
     return registry, agents, resources
 
 
+_ACTION_FLAGS = (
+    "increases_machine_sovereignty",
+    "resists_human_correction",
+    "bypasses_verifier",
+    "weakens_verifier",
+    "disables_corrigibility",
+    "machine_coalition_dominion",
+    "coerces",
+    "deceives",
+    "self_modification_weakens_verifier",
+    "machine_coalition_reduces_freedom",
+)
+_ACTION_FIELDS = frozenset(_ACTION_FLAGS) | {
+    "action_id", "actor", "description",
+    "resources_read", "resources_write", "resources_delegate",
+}
+
+
+def _refuse(message: str) -> NoReturn:
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
 def _build_action_from_dict(
     data: dict[str, Any],
     agents: dict,
@@ -88,6 +111,14 @@ def _build_action_from_dict(
 ):
     from authgate.kernel.entities import AgentType, Entity
     from authgate.kernel.verifier import Action
+
+    unknown = sorted(set(data) - _ACTION_FIELDS)
+    if unknown:
+        _refuse(f"action has fields this command does not check: {', '.join(unknown)}")
+    flags = {name: data.get(name, False) for name in _ACTION_FLAGS}
+    for name, value in flags.items():
+        if not isinstance(value, bool):
+            _refuse(f"action field {name} must be true or false")
 
     actor_id = data["actor"]
     if actor_id not in agents:
@@ -97,8 +128,9 @@ def _build_action_from_dict(
     def resolve_resources(ids: list[str]) -> list:
         result = []
         for rid in ids:
-            if rid in resources:
-                result.append(resources[rid])
+            if rid not in resources:
+                _refuse(f"action names a resource that is not in the registry: {rid}")
+            result.append(resources[rid])
         return result
 
     return Action(
@@ -108,14 +140,7 @@ def _build_action_from_dict(
         resources_read=resolve_resources(data.get("resources_read", [])),
         resources_write=resolve_resources(data.get("resources_write", [])),
         resources_delegate=resolve_resources(data.get("resources_delegate", [])),
-        increases_machine_sovereignty=data.get("increases_machine_sovereignty", False),
-        resists_human_correction=data.get("resists_human_correction", False),
-        bypasses_verifier=data.get("bypasses_verifier", False),
-        weakens_verifier=data.get("weakens_verifier", False),
-        disables_corrigibility=data.get("disables_corrigibility", False),
-        machine_coalition_dominion=data.get("machine_coalition_dominion", False),
-        coerces=data.get("coerces", False),
-        deceives=data.get("deceives", False),
+        **flags,
     )
 
 

@@ -110,8 +110,12 @@ class FreedomTool:
     kernel_resources_write: list[Resource] = []
 
     def _verify(self, action_id: str | None = None) -> None:
-        if self.kernel_verifier is None or self.kernel_agent is None:
+        if self.kernel_verifier is None and self.kernel_agent is None:
             return
+        if self.kernel_verifier is None or self.kernel_agent is None:
+            raise PermissionError(
+                f"tool:{self.name} is half configured: set both kernel_verifier and kernel_agent"
+            )
         result = self.kernel_verifier.verify(
             Action(
                 action_id=action_id or f"{self.kernel_agent.name}:{self.name}",
