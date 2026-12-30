@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from authgate.adapters._declared import require_declared, require_verifier
+from authgate.adapters._declared import mapped, require_configured
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -58,17 +58,19 @@ class AnthropicKernelAdapter:
         Args:
             block: An object with .type == "tool_use", .id, .name attributes.
         """
-        # The model chooses block.name, so a name outside the map is refused, not checked against nothing.
-        reads, writes = self.resource_map.get(block.name, (None, None))
-        require_verifier(block.name, self.verifier)
-        require_declared(block.name, reads, writes)
+        # The model chooses the name, so a name outside the map is refused, not checked against nothing.
+        name = block.name
+        if not isinstance(name, str):
+            raise PermissionError("a tool call is blocked: its name is not a string")
+        reads, writes = mapped(name, self.resource_map.get(name), ("read", "write"))
+        require_configured(name, self.verifier, self.agent, reads, writes)
         result = self.verifier.verify(
             Action(
                 action_id=block.id,
                 actor=self.agent,
-                description=f"tool:{block.name}",
-                resources_read=list(reads or []),
-                resources_write=list(writes or []),
+                description=f"tool:{name}",
+                resources_read=list(reads),
+                resources_write=list(writes),
             )
         )
         if not result.permitted:
@@ -83,6 +85,7 @@ class AnthropicKernelAdapter:
         **flags: bool,
     ):
         """Verify a tool call manually (without a block object)."""
+        require_configured(tool_name, self.verifier, self.agent, resources_read, resources_write, flags=flags)
         return self.verifier.verify(
             Action(
                 action_id=action_id,

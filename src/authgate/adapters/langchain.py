@@ -46,7 +46,7 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
-from authgate.adapters._declared import require_declared, require_verifier
+from authgate.adapters._declared import require_configured
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -55,6 +55,7 @@ def kernel_gate(
     agent: Entity,
     resources_read: list[Resource] | None = None,
     resources_write: list[Resource] | None = None,
+    resources_delegate: list[Resource] | None = None,
     **flags: bool,
 ) -> Callable:
     """
@@ -70,8 +71,7 @@ def kernel_gate(
     def decorator(fn: Callable) -> Callable:
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            require_verifier(fn.__name__, verifier)
-            require_declared(fn.__name__, resources_read, resources_write, flags=flags)
+            require_configured(fn.__name__, verifier, agent, resources_read, resources_write, resources_delegate, flags=flags)
             result = verifier.verify(
                 Action(
                     action_id=f"{agent.name}:{fn.__name__}",
@@ -79,6 +79,7 @@ def kernel_gate(
                     description=f"tool:{fn.__name__}",
                     resources_read=resources_read or [],
                     resources_write=resources_write or [],
+                    resources_delegate=resources_delegate or [],
                     **flags,
                 )
             )
@@ -119,8 +120,8 @@ class FreedomTool:
             raise PermissionError(
                 f"tool:{self.name} is blocked: set both kernel_verifier and kernel_agent"
             )
-        require_declared(
-            self.name,
+        require_configured(
+            self.name, self.kernel_verifier, self.kernel_agent,
             self.kernel_resources_read, self.kernel_resources_write, self.kernel_resources_delegate,
         )
         result = self.kernel_verifier.verify(
@@ -140,37 +141,34 @@ class FreedomTool:
         raise NotImplementedError("Implement _run in your tool subclass.")
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        if not getattr(self._run, "_kernel_gated", False):
-            self._verify()
-        return self._run(*args, **kwargs)
+        parent = getattr(super(), "run", None)  # LangChain's own, if it comes after this class
+        return parent(*args, **kwargs) if parent else self._run(*args, **kwargs)
 
-    # The gate sits on _run and _arun themselves, so it holds however LangChain reaches them:
-    # run, invoke, ainvoke, and either order of the base classes.
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        for name in ("_run", "_arun"):
-            owner = next((c for c in cls.__mro__ if name in vars(c)), None)
-            if owner is None or owner is FreedomTool or owner.__module__.startswith("langchain"):
-                continue
-            original = vars(owner)[name]
-            if not getattr(original, "_kernel_gated", False):
-                setattr(cls, name, _gated(original))
+    # The gate sits on the lookup of _run and _arun, not on the functions. So it does not matter which class
+    # defines them, in what order the bases stand, or whether they were set later: LangChain's run, invoke and
+    # ainvoke all look them up here. (super()._run() inside a tool body is already past the gate.)
+    def __getattribute__(self, name: str) -> Any:
+        value = super().__getattribute__(name)
+        if name not in ("_run", "_arun"):
+            return value
+        if getattr(value, "__func__", None) is vars(FreedomTool)["_run"]:
+            # With FreedomTool as the first base, its placeholder must not hide the _run of the other base.
+            value = getattr(super(), name, value)
+        return _gated(value, super().__getattribute__("_verify"))
 
 
-def _gated(original: Callable) -> Callable:
-    if inspect.iscoroutinefunction(original):
-        @functools.wraps(original)
-        async def gated_async(self: Any, *args: Any, **kwargs: Any) -> Any:
-            self._verify()
-            return await original(self, *args, **kwargs)
+def _gated(call: Callable, verify: Callable[[], None]) -> Callable:
+    if inspect.iscoroutinefunction(call):
+        @functools.wraps(call)
+        async def gated_async(*args: Any, **kwargs: Any) -> Any:
+            verify()
+            return await call(*args, **kwargs)
 
-        gated: Callable = gated_async
-    else:
-        @functools.wraps(original)
-        def gated_sync(self: Any, *args: Any, **kwargs: Any) -> Any:
-            self._verify()
-            return original(self, *args, **kwargs)
+        return gated_async
 
-        gated = gated_sync
-    gated._kernel_gated = True  # type: ignore[attr-defined]
+    @functools.wraps(call)
+    def gated(*args: Any, **kwargs: Any) -> Any:
+        verify()
+        return call(*args, **kwargs)
+
     return gated

@@ -29,7 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from authgate.adapters._declared import require_verifier
+from authgate.adapters._declared import mapped, require_configured
 from authgate.kernel.entities import Entity, Resource
 from authgate.kernel.verifier import Action, FreedomVerifier, VerificationResult
 
@@ -77,7 +77,7 @@ class MCPGate:
         Verify an MCP tool call. Returns MCPGateResult.
         Call result.raise_if_blocked() to enforce the decision.
         """
-        require_verifier(call.tool_name, self._verifier)
+        require_configured(call.tool_name, self._verifier, self._actor, [])
         if call.resources_read is None and call.resources_write is None and call.resources_execute is None:
             reason = "no resources are declared for this call"
             return MCPGateResult(
@@ -88,6 +88,10 @@ class MCPGate:
                 tool_name=call.tool_name,
                 error_message=reason,
             )
+        require_configured(
+            call.tool_name, self._verifier, self._actor,
+            call.resources_read, call.resources_write, call.resources_execute,
+        )
         action = Action(
             action_id=f"mcp:{call.tool_name}",
             actor=self._actor,
@@ -147,7 +151,9 @@ class MCPGate:
                         f"MCP tool '{tool_name}' blocked: positional arguments are not "
                         "visible to the resource mapper; pass them by name"
                     )
-                reads, writes, executes = resource_mapper(tool_name, kwargs)
+                reads, writes, executes = mapped(
+                    tool_name, resource_mapper(tool_name, kwargs), ("read", "write", "execute"),
+                )
             self.call_tool(
                 tool_name, kwargs,
                 resources_read=reads,

@@ -55,7 +55,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from authgate.adapters._declared import require_declared, require_verifier
+from authgate.adapters._declared import mapped, require_configured
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -86,6 +86,7 @@ class AutoGenKernelAdapter:
 
         Returns VerificationResult. Raises PermissionError if blocked.
         """
+        require_configured(tool_name or action_id, self.verifier, self.agent_entity, resources_read, resources_write, resources_delegate, flags=flags)
         result = self.verifier.verify(
             Action(
                 action_id=action_id,
@@ -119,8 +120,7 @@ class AutoGenKernelAdapter:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
-                require_verifier(fn.__name__, self.verifier)
-                require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
+                require_configured(fn.__name__, self.verifier, self.agent_entity, resources_read, resources_write, resources_delegate, flags=flags)
                 self.check(
                     action_id=f"{self.agent_entity.name}:{fn.__name__}",
                     tool_name=fn.__name__,
@@ -154,7 +154,9 @@ class AutoGenKernelAdapter:
         resource_map = resource_map or {}
         gated_map: dict[str, Callable] = {}
         for name, fn in function_map.items():
-            reads, writes = resource_map.get(name, (None, None))
+            # No entry: refused when it is called. A malformed entry: refused here.
+            entry = resource_map.get(name)
+            reads, writes = (None, None) if entry is None else mapped(name, entry, ("read", "write"))
             gated_map[name] = self.tool(
                 resources_read=reads,
                 resources_write=writes,
@@ -171,9 +173,7 @@ class AutoGenKernelAdapter:
         """
         resource_map = resource_map or {}
         name = message.get("name", "unknown")
-        reads, writes = resource_map.get(name, (None, None))
-        require_verifier(name, self.verifier)
-        require_declared(name, reads, writes)
+        reads, writes = mapped(name, resource_map.get(name), ("read", "write"))
         return self.check(
             action_id=name,
             tool_name=name,

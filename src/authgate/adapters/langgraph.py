@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from authgate.adapters._declared import require_declared, require_verifier
+from authgate.adapters._declared import mapped, require_configured
 from authgate.kernel.entities import Entity, Resource
 from authgate.kernel.verifier import Action, FreedomVerifier
 
@@ -57,8 +57,7 @@ def make_verified_tool(
     name = tool_name or getattr(tool_fn, "__name__", "unknown_tool")
 
     def verified(*args: Any, **kwargs: Any) -> Any:
-        require_verifier(name, verifier)
-        require_declared(name, resources_read, resources_write)
+        require_configured(name, verifier, actor, resources_read, resources_write)
         action = Action(
             action_id=f"langgraph:{name}",
             actor=actor,
@@ -98,19 +97,16 @@ class FreedomGraphNode:
     resource_mapper: Callable[[Any], tuple[list[Resource], list[Resource]]] | None = None
 
     def __call__(self, state: Any) -> Any:
-        reads: list[Resource] | None = None
-        writes: list[Resource] | None = None
-        if self.resource_mapper is not None:
-            reads, writes = self.resource_mapper(state)
-        require_verifier(self.name, self.verifier)
-        require_declared(self.name, reads, writes)
+        value = None if self.resource_mapper is None else self.resource_mapper(state)
+        reads, writes = mapped(self.name, value, ("read", "write"))
+        require_configured(self.name, self.verifier, self.actor, reads, writes)
 
         action = Action(
             action_id=f"langgraph_node:{self.name}",
             actor=self.actor,
             description=f"LangGraph node: {self.name}",
-            resources_read=reads or [],
-            resources_write=writes or [],
+            resources_read=list(reads),
+            resources_write=list(writes),
         )
         result = self.verifier.verify(action)
         if not result.permitted:

@@ -50,7 +50,7 @@ def _section(data: dict[str, Any], name: str, required: set[str], optional: set[
             if k in ("is_public", "can_read", "can_write", "can_delegate"):
                 ok = isinstance(v, bool)
             elif k == "confidence":
-                ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 1
+                ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
             else:
                 ok = isinstance(v, str)
             if not ok:
