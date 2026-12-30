@@ -149,9 +149,20 @@ class FreedomTool:
             self._verify()  # some other class: nothing says that its run goes through _run
         return parent(*args, **kwargs)
 
-    # The gate sits on the lookup of _run and _arun, not on the functions. So it does not matter which class
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Gate the functions too: Tool._run(tool, x) and super()._run(x) do not use the lookup below."""
+        super().__init_subclass__(**kwargs)
+        for name in ("_run", "_arun"):
+            owner = next((c for c in cls.__mro__ if name in vars(c)), FreedomTool)
+            fn = vars(owner).get(name)
+            # Inherited from a tool: gated there, or LangChain's own, which ends in _run.
+            inherited = owner is not cls and (issubclass(owner, FreedomTool) or _is_langchain_tool(cls))
+            if inspect.isfunction(fn) and not inherited:
+                setattr(cls, name, _gated_function(fn))
+
+    # The gate also sits on the lookup of _run and _arun. So it does not matter which class
     # defines them, in what order the bases stand, or whether they were set later: LangChain's run, invoke and
-    # ainvoke all look them up here. A run that another class defines is gated too. (super()._run() inside a tool body is already past the gate.)
+    # ainvoke all look them up here. A run that another class defines is gated too.
     def __getattribute__(self, name: str) -> Any:
         value = super().__getattribute__(name)
         if name == "run":
@@ -169,6 +180,28 @@ def _is_langchain_run(method: Any) -> bool:
     """LangChain's own BaseTool.run, which reaches the tool only through _run. Compared by identity."""
     base = getattr(sys.modules.get("langchain_core.tools.base"), "BaseTool", None)
     return base is not None and getattr(method, "__func__", None) is vars(base)["run"]
+
+
+def _is_langchain_tool(cls: type) -> bool:
+    base = getattr(sys.modules.get("langchain_core.tools.base"), "BaseTool", None)
+    return base is not None and issubclass(cls, base)
+
+
+def _gated_function(fn: Callable) -> Callable:
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def gated_async(self: Any, *args: Any, **kwargs: Any) -> Any:
+            self._verify()
+            return await fn(self, *args, **kwargs)
+
+        return gated_async
+
+    @functools.wraps(fn)
+    def gated(self: Any, *args: Any, **kwargs: Any) -> Any:
+        self._verify()
+        return fn(self, *args, **kwargs)
+
+    return gated
 
 
 def _gated(call: Callable, verify: Callable[[], None]) -> Callable:
