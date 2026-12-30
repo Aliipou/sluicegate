@@ -54,7 +54,7 @@ def make_verified_tool(
     If the action is blocked, raises PermissionError with violation details.
     The tool_fn is only called if the kernel permits the action.
     """
-    name = tool_name or getattr(tool_fn, "__name__", "unknown_tool")
+    name: str = tool_name or getattr(tool_fn, "__name__", None) or "unknown_tool"
 
     def verified(*args: Any, **kwargs: Any) -> Any:
         require_configured(name, verifier, actor, resources_read, resources_write)

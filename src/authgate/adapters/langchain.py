@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -141,20 +142,33 @@ class FreedomTool:
         raise NotImplementedError("Implement _run in your tool subclass.")
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        parent = getattr(super(), "run", None)  # LangChain's own, if it comes after this class
-        return parent(*args, **kwargs) if parent else self._run(*args, **kwargs)
+        parent = getattr(super(), "run", None)
+        if parent is None:
+            return self._run(*args, **kwargs)
+        if not _is_langchain_run(parent):
+            self._verify()  # some other class: nothing says that its run goes through _run
+        return parent(*args, **kwargs)
 
     # The gate sits on the lookup of _run and _arun, not on the functions. So it does not matter which class
     # defines them, in what order the bases stand, or whether they were set later: LangChain's run, invoke and
-    # ainvoke all look them up here. (super()._run() inside a tool body is already past the gate.)
+    # ainvoke all look them up here. A run that another class defines is gated too. (super()._run() inside a tool body is already past the gate.)
     def __getattribute__(self, name: str) -> Any:
         value = super().__getattribute__(name)
+        if name == "run":
+            own = getattr(value, "__func__", None) is vars(FreedomTool)["run"]
+            return value if own or _is_langchain_run(value) else _gated(value, super().__getattribute__("_verify"))
         if name not in ("_run", "_arun"):
             return value
         if getattr(value, "__func__", None) is vars(FreedomTool)["_run"]:
             # With FreedomTool as the first base, its placeholder must not hide the _run of the other base.
             value = getattr(super(), name, value)
         return _gated(value, super().__getattribute__("_verify"))
+
+
+def _is_langchain_run(method: Any) -> bool:
+    """LangChain's own BaseTool.run, which reaches the tool only through _run. Compared by identity."""
+    base = getattr(sys.modules.get("langchain_core.tools.base"), "BaseTool", None)
+    return base is not None and getattr(method, "__func__", None) is vars(base)["run"]
 
 
 def _gated(call: Callable, verify: Callable[[], None]) -> Callable:

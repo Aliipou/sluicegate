@@ -313,6 +313,31 @@ def test_a_run_method_set_or_wrapped_later_is_still_gated():
     body.assert_not_called()
 
 
+@pytest.mark.parametrize("order", ["gate first", "gate last", "own run"])
+@pytest.mark.parametrize("case", ["no config", "denied", "allowed"])
+def test_a_run_from_another_class_is_gated(verifier, order, case):
+    body = Mock(return_value="done")
+
+    class Existing:
+        def run(self, *args):
+            return body()
+
+    config = {} if case == "no config" else {
+        "kernel_verifier": verifier, "kernel_agent": BOT,
+        "kernel_resources_write": [DATA if case == "allowed" else res("other")]}
+    bases = {"gate first": (FreedomTool, Existing), "gate last": (Existing, FreedomTool), "own run": (FreedomTool,)}
+    if order == "own run":
+        config["run"] = Existing.run
+    tool = type("T", bases[order], {"name": "t", "_run": lambda self, *a: body(), **config})()
+    if case == "allowed":
+        assert tool.run("1") == "done"
+        body.assert_called_once()
+    else:
+        with pytest.raises(PermissionError):
+            tool.run("1")
+        body.assert_not_called()
+
+
 def test_an_empty_delegate_list_is_a_declaration(verifier):
     body = Mock(__name__="t", return_value="done")
     assert kernel_gate(verifier, BOT, resources_delegate=[])(body)() == "done"
