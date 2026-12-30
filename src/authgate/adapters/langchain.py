@@ -44,6 +44,7 @@ from __future__ import annotations
 import functools
 import inspect
 import sys
+import weakref
 from collections.abc import Callable
 from typing import Any
 
@@ -145,7 +146,7 @@ class FreedomTool:
         parent = getattr(super(), "run", None)
         if parent is None:
             return self._run(*args, **kwargs)
-        if not _is_langchain_run(parent):
+        if not _is_langchain_method(parent, "run"):
             self._verify()  # some other class: nothing says that its run goes through _run
         return parent(*args, **kwargs)
 
@@ -154,20 +155,20 @@ class FreedomTool:
         super().__init_subclass__(**kwargs)
         for name in ("_run", "_arun"):
             owner = next((c for c in cls.__mro__ if name in vars(c)), FreedomTool)
-            fn = vars(owner).get(name)
-            # Inherited from a tool: gated there, or LangChain's own, which ends in _run.
-            inherited = owner is not cls and (issubclass(owner, FreedomTool) or _is_langchain_tool(cls))
-            if inspect.isfunction(fn) and not inherited:
-                setattr(cls, name, _gated_function(fn))
+            raw = vars(owner).get(name)
+            if raw is None or owner is FreedomTool or _is_langchain_own(owner):
+                continue  # no body here, or LangChain's own, which ends in _run
+            if not (inspect.isfunction(raw) and raw in _GATED):
+                setattr(cls, name, _gated_function(raw))
 
     # The gate also sits on the lookup of _run and _arun. So it does not matter which class
     # defines them, in what order the bases stand, or whether they were set later: LangChain's run, invoke and
-    # ainvoke all look them up here. A run that another class defines is gated too.
+    # ainvoke all look them up here. A run, arun, invoke or ainvoke that another class defines is gated too.
     def __getattribute__(self, name: str) -> Any:
         value = super().__getattribute__(name)
-        if name == "run":
+        if name in ("run", "arun", "invoke", "ainvoke"):
             own = getattr(value, "__func__", None) is vars(FreedomTool)["run"]
-            return value if own or _is_langchain_run(value) else _gated(value, super().__getattribute__("_verify"))
+            return value if own or _is_langchain_method(value, name) else _gated(value, super().__getattribute__("_verify"))
         if name not in ("_run", "_arun"):
             return value
         if getattr(value, "__func__", None) is vars(FreedomTool)["_run"]:
@@ -176,31 +177,42 @@ class FreedomTool:
         return _gated(value, super().__getattribute__("_verify"))
 
 
-def _is_langchain_run(method: Any) -> bool:
-    """LangChain's own BaseTool.run, which reaches the tool only through _run. Compared by identity."""
+def _is_langchain_method(method: Any, name: str) -> bool:
+    """LangChain's own BaseTool.run, arun, invoke or ainvoke, which reaches the tool only through _run. Compared by identity."""
     base = getattr(sys.modules.get("langchain_core.tools.base"), "BaseTool", None)
-    return base is not None and getattr(method, "__func__", None) is vars(base)["run"]
+    return base is not None and getattr(method, "__func__", None) is vars(base)[name]
 
 
-def _is_langchain_tool(cls: type) -> bool:
+def _is_langchain_own(cls: type) -> bool:
     base = getattr(sys.modules.get("langchain_core.tools.base"), "BaseTool", None)
-    return base is not None and issubclass(cls, base)
+    return base is not None and issubclass(cls, base) and not issubclass(cls, FreedomTool)
 
 
-def _gated_function(fn: Callable) -> Callable:
-    if inspect.iscoroutinefunction(fn):
-        @functools.wraps(fn)
+# The functions made by _gated_function, by identity: a mark on the function could be copied by functools.wraps.
+_GATED: weakref.WeakSet[Callable] = weakref.WeakSet()
+
+
+def _gated_function(raw: Any) -> Callable:
+    """Gate whatever a class holds under this name: a function, a static or cached method, a callable object."""
+    def bound(self: Any) -> Callable:
+        return raw.__get__(self, type(self)) if hasattr(type(raw), "__get__") else raw
+
+    gated: Callable
+    if inspect.iscoroutinefunction(raw):
+        @functools.wraps(raw)
         async def gated_async(self: Any, *args: Any, **kwargs: Any) -> Any:
             self._verify()
-            return await fn(self, *args, **kwargs)
+            return await bound(self)(*args, **kwargs)
 
-        return gated_async
+        gated = gated_async
+    else:
+        @functools.wraps(raw)
+        def gated_sync(self: Any, *args: Any, **kwargs: Any) -> Any:
+            self._verify()
+            return bound(self)(*args, **kwargs)
 
-    @functools.wraps(fn)
-    def gated(self: Any, *args: Any, **kwargs: Any) -> Any:
-        self._verify()
-        return fn(self, *args, **kwargs)
-
+        gated = gated_sync
+    _GATED.add(gated)
     return gated
 
 
