@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Behaviour change, on purpose:** the Python adapters refuse a tool call when no resources are declared for it, or when the verifier or the agent is missing. Before, such a call ran. Pass an empty list for a tool that touches no resource. The same holds for the manual `check` and `verify` methods, for an incomplete or malformed resource mapping, and for every LangChain tool class, sync and async, in either base-class order. Five tests that expected or used the old behaviour were changed (owner decision, 2026-12-30): `test_anthropic_check_block_raises_on_unknown_tool`, `test_freedom_tool_subclass_without_langchain_installed` (setup only), the LangGraph node test in `test_nazariye_coverage.py`, `test_mcp_gate_wrap_handler_with_and_without_mapper` and `test_freedom_tool_without_verifier_is_noop`, now `test_freedom_tool_without_verifier_is_refused`.
+- HTTP and CLI refuse unknown fields, repeated JSON keys, values of the wrong type and query parameters. One resource name means one type and scope.
 - wasmtime 49.0.5 -> 50.0.4 (optional `sandbox` feature): RUSTSEC-2026-0566..0573 and 0633..0648. The 49.x line has no fix for 0633..0648; 50.x needs rustc >= 1.97.
 - serde_json 1.0.149 -> 1.0.157 (RUSTSEC-2026-0649, 0650, 0659); pin-project-lite 0.2.17 (yanked) -> 0.2.19.
 - RUSTSEC-2026-0620 (curve25519-dalek 4.1.3 AVX-512 backend) ignored until 2027-01-31: that backend is compiled only on nightly rustc, and no workflow uses nightly. Reason in `authgate-kernel/deny.toml`.

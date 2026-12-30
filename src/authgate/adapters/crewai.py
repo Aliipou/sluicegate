@@ -48,6 +48,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+from authgate.adapters._declared import require_configured
 from authgate.errors import AuthgateError
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
@@ -82,6 +83,7 @@ class CrewAIKernelGate:
 
         Returns VerificationResult. Does not raise — caller decides on deny.
         """
+        require_configured(task_description or action_id, self.verifier, self.agent, resources_read, resources_write, resources_delegate, flags=flags)
         return self.verifier.verify(
             Action(
                 action_id=action_id,
@@ -112,6 +114,7 @@ class CrewAIKernelGate:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_configured(fn.__name__, self.verifier, self.agent, resources_read, resources_write, resources_delegate, flags=flags)
                 action_id = f"crewai:{fn.__name__}"
                 result = self.verify(
                     action_id=action_id,
@@ -148,11 +151,13 @@ class CrewAIKernelGate:
         """
         gate = self
         task_desc = getattr(task, "description", str(task))
+        wrapped = False
 
         for attr in ("execute", "execute_sync", "action", "_execute_core"):
             original = getattr(task, attr, None)
             if original is not None and callable(original):
                 def _guarded(*args: Any, _orig=original, _attr=attr, **kwargs: Any) -> Any:
+                    require_configured(task_desc, gate.verifier, gate.agent, resources_read, resources_write, resources_delegate, flags=flags)
                     action_id = f"crewai-task:{id(task)}"
                     result = gate.verify(
                         action_id=action_id,
@@ -168,7 +173,9 @@ class CrewAIKernelGate:
                         )
                     return _orig(*args, **kwargs)
                 setattr(task, attr, _guarded)
-                break
+                wrapped = True
+        if not wrapped:
+            raise TypeError(f"CrewAI task {task_desc!r} has no method that the gate can guard")
 
         task._kernel_gate = self
         task._kernel_gate_resources = {
@@ -187,8 +194,7 @@ class CrewAIKernelGate:
         Wrap all tasks in a CrewAI Crew with kernel gates.
 
         task_resource_map: maps task objects to their resource kwargs.
-        Tasks not in the map are wrapped with empty resource lists
-        (will be denied if they require resource access without a claim).
+        A task that is not in the map is refused when it runs.
 
         Returns the crew with all tasks guarded.
         """
@@ -196,6 +202,9 @@ class CrewAIKernelGate:
         resource_map = task_resource_map or {}
         for task in tasks:
             resources = resource_map.get(task, {})
+            unknown = set(resources) - {"resources_read", "resources_write", "resources_delegate"}
+            if unknown:
+                raise ValueError(f"unknown keys in task_resource_map: {sorted(unknown)}")
             self.guard_task(
                 task,
                 resources_read=resources.get("resources_read"),

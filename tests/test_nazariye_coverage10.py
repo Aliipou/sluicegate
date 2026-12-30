@@ -7,6 +7,8 @@ aggregation.
 """
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from authgate.adapters.anthropic import AnthropicKernelAdapter
@@ -34,18 +36,24 @@ def _res(name="doc"):
 # adapters/langchain.py
 # --------------------------------------------------------------------------- #
 
-def test_freedom_tool_without_verifier_is_noop():
-    # Subclassing triggers __init_subclass__; langchain_core is absent here so
-    # the ImportError branch (lines 148-149) runs. _verify with no verifier
-    # early-returns (line 114).
+def test_freedom_tool_without_verifier_is_refused():
+    # Changed on purpose 2026-12-30 (owner decision): this was
+    # test_freedom_tool_without_verifier_is_noop and expected the tool to run unchecked,
+    # which fixed a fail-open. That behaviour is not a compatibility contract.
+    body = Mock(return_value=10)
+
     class MyTool(FreedomTool):
         name = "t"
 
         def _run(self, x):
-            return x * 2
+            return body(x)
 
     tool = MyTool()
-    assert tool.run(5) == 10
+    with pytest.raises(PermissionError, match="set both kernel_verifier and kernel_agent"):
+        tool.run(5)
+    with pytest.raises(PermissionError, match="set both kernel_verifier and kernel_agent"):
+        tool._run(5)
+    body.assert_not_called()
 
 
 def test_freedom_tool_subclass_without_langchain_installed(monkeypatch):
@@ -55,8 +63,16 @@ def test_freedom_tool_subclass_without_langchain_installed(monkeypatch):
     monkeypatch.setitem(sys.modules, "langchain_core", None)
     monkeypatch.setitem(sys.modules, "langchain_core.tools", None)
 
+    # Setup changed on purpose 2026-12-30 (owner decision): the tool had no verifier and ran
+    # unchecked. What this test expects is the same as before.
+    reg = OwnershipRegistry()
+    reg.register_machine(_machine(), _human())
+
     class NoLangChainTool(FreedomTool):
         name = "nlc"
+        kernel_verifier = FreedomVerifier(reg)
+        kernel_agent = _machine()
+        kernel_resources_read = []
 
         def _run(self, x):
             return x + 1

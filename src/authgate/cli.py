@@ -23,13 +23,51 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import Any, NoReturn
+
+
+def _refuse(message: str) -> NoReturn:
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        _refuse("a key is given twice in one JSON object")
+    return out
+
+
+def _section(data: dict[str, Any], name: str, required: set[str], optional: set[str]) -> list[dict[str, Any]]:
+    """The entries of one registry list. A field that would be ignored is refused."""
+    entries = data.get(name, [])
+    if not isinstance(entries, list):
+        _refuse(f"registry {name} must be a list")
+    for e in entries:
+        if not isinstance(e, dict) or not required <= set(e) <= required | optional:
+            _refuse(f"registry {name}: each entry needs {sorted(required)} and may have {sorted(optional)}")
+        for k, v in e.items():
+            if k in ("is_public", "can_read", "can_write", "can_delegate"):
+                ok = isinstance(v, bool)
+            elif k == "confidence":
+                ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1
+            else:
+                ok = isinstance(v, str)
+            if not ok:
+                _refuse(f"registry {name}: {k} has a wrong value")
+    ids = [e["id"] for e in entries if "id" in e]
+    if len(ids) != len(set(ids)):
+        _refuse(f"registry {name}: an id is given twice")
+    return entries
 
 
 def _load_json(path: str, label: str) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f, object_pairs_hook=_unique_keys)
+        if not isinstance(data, dict):
+            _refuse(f"{label} must be a JSON object")
+        return data
     except FileNotFoundError:
         print(f"error: {label} not found: {path}", file=sys.stderr)
         sys.exit(2)
@@ -42,20 +80,23 @@ def _build_registry_from_dict(data: dict[str, Any]):
     from authgate.kernel.entities import AgentType, Entity, Resource, ResourceType, RightsClaim
     from authgate.kernel.registry import OwnershipRegistry
 
+    unknown = sorted(set(data) - {"agents", "machine_owners", "resources", "claims"})
+    if unknown:
+        _refuse(f"registry has sections this command does not check: {', '.join(unknown)}")
     registry = OwnershipRegistry()
     agents: dict[str, Entity] = {}
 
-    for a in data.get("agents", []):
+    for a in _section(data, "agents", {"id", "kind"}, set()):
         kind = AgentType[a["kind"].upper()]
         agents[a["id"]] = Entity(a["id"], kind)
 
-    for m in data.get("machine_owners", []):
+    for m in _section(data, "machine_owners", {"machine", "owner"}, set()):
         machine = agents[m["machine"]]
         owner = agents[m["owner"]]
         registry.register_machine(machine, owner)
 
     resources: dict[str, Resource] = {}
-    for r in data.get("resources", []):
+    for r in _section(data, "resources", {"id", "type"}, {"scope", "is_public"}):
         rtype = ResourceType[r["type"].upper()]
         res = Resource(
             name=r["id"],
@@ -65,7 +106,8 @@ def _build_registry_from_dict(data: dict[str, Any]):
         )
         resources[r["id"]] = res
 
-    for c in data.get("claims", []):
+    rights = {"can_read", "can_write", "can_delegate"}
+    for c in _section(data, "claims", {"holder", "resource"}, rights | {"confidence"}):
         holder = agents[c["holder"]]
         resource = resources[c["resource"]]
         claim = RightsClaim(
@@ -81,6 +123,24 @@ def _build_registry_from_dict(data: dict[str, Any]):
     return registry, agents, resources
 
 
+_ACTION_FLAGS = (
+    "increases_machine_sovereignty",
+    "resists_human_correction",
+    "bypasses_verifier",
+    "weakens_verifier",
+    "disables_corrigibility",
+    "machine_coalition_dominion",
+    "coerces",
+    "deceives",
+    "self_modification_weakens_verifier",
+    "machine_coalition_reduces_freedom",
+)
+_ACTION_FIELDS = frozenset(_ACTION_FLAGS) | {
+    "action_id", "actor", "description",
+    "resources_read", "resources_write", "resources_delegate",
+}
+
+
 def _build_action_from_dict(
     data: dict[str, Any],
     agents: dict,
@@ -89,16 +149,27 @@ def _build_action_from_dict(
     from authgate.kernel.entities import AgentType, Entity
     from authgate.kernel.verifier import Action
 
+    unknown = sorted(set(data) - _ACTION_FIELDS)
+    if unknown:
+        _refuse(f"action has fields this command does not check: {', '.join(unknown)}")
+    flags = {name: data.get(name, False) for name in _ACTION_FLAGS}
+    for name, value in flags.items():
+        if not isinstance(value, bool):
+            _refuse(f"action field {name} must be true or false")
+
     actor_id = data["actor"]
     if actor_id not in agents:
         agents[actor_id] = Entity(actor_id, AgentType.MACHINE)
     actor = agents[actor_id]
 
     def resolve_resources(ids: list[str]) -> list:
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            _refuse("resources_read, resources_write and resources_delegate must be lists of names")
         result = []
         for rid in ids:
-            if rid in resources:
-                result.append(resources[rid])
+            if rid not in resources:
+                _refuse(f"action names a resource that is not in the registry: {rid}")
+            result.append(resources[rid])
         return result
 
     return Action(
@@ -108,14 +179,7 @@ def _build_action_from_dict(
         resources_read=resolve_resources(data.get("resources_read", [])),
         resources_write=resolve_resources(data.get("resources_write", [])),
         resources_delegate=resolve_resources(data.get("resources_delegate", [])),
-        increases_machine_sovereignty=data.get("increases_machine_sovereignty", False),
-        resists_human_correction=data.get("resists_human_correction", False),
-        bypasses_verifier=data.get("bypasses_verifier", False),
-        weakens_verifier=data.get("weakens_verifier", False),
-        disables_corrigibility=data.get("disables_corrigibility", False),
-        machine_coalition_dominion=data.get("machine_coalition_dominion", False),
-        coerces=data.get("coerces", False),
-        deceives=data.get("deceives", False),
+        **flags,
     )
 
 

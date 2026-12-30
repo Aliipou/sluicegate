@@ -71,7 +71,9 @@ class DSPyKernelGate:
         Run the capability gate for a DSPy invocation.
         Raises KernelDeniedError if the action is not permitted.
         """
+        from authgate.adapters._declared import require_configured
         from authgate.kernel.verifier import Action
+        require_configured(action_id, self._verifier, self._actor, [self._resource])
         action = Action(
             action_id=f"{self._prefix}-{action_id}",
             actor=self._actor,
@@ -108,6 +110,21 @@ class _GuardedDSPyModule:
         name = getattr(module, "__class__", type(module)).__name__
         gate.verify_invocation(f"{name}.forward", **kwargs)
         return module.forward(*args, **kwargs)
+
+    async def acall(self, *args: Any, **kwargs: Any) -> Any:
+        gate = object.__getattribute__(self, "_gate")
+        module = object.__getattribute__(self, "_module")
+        gate.verify_invocation(f"{type(module).__name__}.acall", **kwargs)
+        return await module.acall(*args, **kwargs)
+
+    async def aforward(self, *args: Any, **kwargs: Any) -> Any:
+        gate = object.__getattribute__(self, "_gate")
+        module = object.__getattribute__(self, "_module")
+        gate.verify_invocation(f"{type(module).__name__}.aforward", **kwargs)
+        return await module.aforward(*args, **kwargs)
+
+    def batch(self, *args: Any, **kwargs: Any) -> Any:
+        raise KernelDeniedError("batch() runs the module without the gate; call it once per input")
 
     def __getattr__(self, name: str) -> Any:
         module = object.__getattribute__(self, "_module")

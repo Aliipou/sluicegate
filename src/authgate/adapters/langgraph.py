@@ -35,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from authgate.adapters._declared import mapped, require_configured
 from authgate.kernel.entities import Entity, Resource
 from authgate.kernel.verifier import Action, FreedomVerifier
 
@@ -53,9 +54,10 @@ def make_verified_tool(
     If the action is blocked, raises PermissionError with violation details.
     The tool_fn is only called if the kernel permits the action.
     """
-    name = tool_name or getattr(tool_fn, "__name__", "unknown_tool")
+    name: str = tool_name or getattr(tool_fn, "__name__", None) or "unknown_tool"
 
     def verified(*args: Any, **kwargs: Any) -> Any:
+        require_configured(name, verifier, actor, resources_read, resources_write)
         action = Action(
             action_id=f"langgraph:{name}",
             actor=actor,
@@ -82,7 +84,7 @@ class FreedomGraphNode:
     A LangGraph-compatible node that runs verify() before each node execution.
 
     resource_mapper(state) -> (reads, writes) maps graph state to resource lists.
-    If None, only sovereignty flags and ownership are checked (no claim check).
+    Without it every call is refused, because nothing says what the node touches.
 
     Usage with LangGraph:
         node = FreedomGraphNode("fetch", fetch_fn, verifier, actor, resource_mapper)
@@ -95,17 +97,16 @@ class FreedomGraphNode:
     resource_mapper: Callable[[Any], tuple[list[Resource], list[Resource]]] | None = None
 
     def __call__(self, state: Any) -> Any:
-        reads: list[Resource] = []
-        writes: list[Resource] = []
-        if self.resource_mapper is not None:
-            reads, writes = self.resource_mapper(state)
+        value = None if self.resource_mapper is None else self.resource_mapper(state)
+        reads, writes = mapped(self.name, value, ("read", "write"))
+        require_configured(self.name, self.verifier, self.actor, reads, writes)
 
         action = Action(
             action_id=f"langgraph_node:{self.name}",
             actor=self.actor,
             description=f"LangGraph node: {self.name}",
-            resources_read=reads,
-            resources_write=writes,
+            resources_read=list(reads),
+            resources_write=list(writes),
         )
         result = self.verifier.verify(action)
         if not result.permitted:

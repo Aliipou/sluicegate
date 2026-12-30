@@ -38,6 +38,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+from authgate.adapters._declared import require_configured
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -68,6 +69,7 @@ class OpenAIKernelMiddleware:
 
         Returns VerificationResult. Caller decides whether to raise on block.
         """
+        require_configured(tool_name or action_id, self.verifier, self.agent, resources_read, resources_write, resources_delegate, flags=flags)
         return self.verifier.verify(
             Action(
                 action_id=action_id,
@@ -96,6 +98,7 @@ class OpenAIKernelMiddleware:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_configured(fn.__name__, self.verifier, self.agent, resources_read, resources_write, resources_delegate, flags=flags)
                 result = self.check(
                     action_id=f"{self.agent.name}:{fn.__name__}",
                     tool_name=fn.__name__,

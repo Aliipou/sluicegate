@@ -9,6 +9,8 @@ branch (default, override, bool/int/float parsing) is driven.
 """
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from authgate import settings as settings_mod
@@ -215,16 +217,23 @@ def test_mcp_gate_wrap_handler_with_and_without_mapper():
     bot = _machine_with_claim(reg, alice, res)
     gate = MCPGate(FreedomVerifier(reg), actor=bot)
 
-    # Without mapper: no resource claims checked, handler runs
-    plain = gate.wrap_handler("noop", lambda **kw: "ran")
-    assert plain() == "ran"
+    # Without mapper: refused, and the handler is not called.
+    # Changed on purpose 2026-12-30 (owner decision): this test used to expect "ran", which
+    # fixed a fail-open. That behaviour is not a compatibility contract.
+    handler = Mock(return_value="ran")
+    plain = gate.wrap_handler("noop", handler)
+    with pytest.raises(PermissionError, match="no resources are declared"):
+        plain()
+    handler.assert_not_called()
 
     # With mapper: maps args -> (reads, writes, executes)
     def mapper(name, kwargs):
         return [res], [], []
 
-    mapped = gate.wrap_handler("read", lambda **kw: "ok", resource_mapper=mapper)
+    reader = Mock(return_value="ok")
+    mapped = gate.wrap_handler("read", reader, resource_mapper=mapper)
     assert mapped(path="data") == "ok"
+    reader.assert_called_once_with(path="data")
 
 
 # --------------------------------------------------------------------------- #
@@ -261,9 +270,13 @@ def test_langgraph_node_with_and_without_mapper():
     bot = _machine_with_claim(reg, alice, res)
     verifier = FreedomVerifier(reg)
 
-    # No mapper -> only flags/ownership checked, node runs
-    node = FreedomGraphNode("plain", lambda s: s + "!", verifier, bot)
-    assert node("hi") == "hi!"
+    # No mapper: refused, and the node is not called.
+    # Changed on purpose 2026-12-30 (owner decision): this used to expect "hi!", which fixed a fail-open.
+    body = Mock(return_value="hi!")
+    node = FreedomGraphNode("plain", body, verifier, bot)
+    with pytest.raises(PermissionError, match="no resources are declared"):
+        node("hi")
+    body.assert_not_called()
 
     # Mapper grants reads it holds -> permitted
     node_mapped = FreedomGraphNode(
