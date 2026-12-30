@@ -14,9 +14,9 @@
 //!   - Actor-filtered Layer 2: only caps with subject_id == actor_id are validated as grants.
 //!     Intermediate delegation nodes (subject_id == delegator) serve chain traversal only.
 
-use ed25519_dalek::{Signature, VerifyingKey, Verifier};
+use ed25519_dalek::VerifyingKey;
 use crate::tcb::consent::verify_consent;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof};
+use crate::tcb::types::{verify_signed, CanonicalAction, CapabilityProof, Decision, RevocationProof};
 use crate::tcb::dag::{content_hash, validate_chain};
 
 /// Verify an action. Stateless — no global state, no side effects.
@@ -131,8 +131,7 @@ fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key:
 }
 
 fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
-    let sig = Signature::from_bytes(&rev.signature);
-    root_key.verify(&rev.signing_message(), &sig).is_ok()
+    verify_signed(root_key, &rev.signing_message(), &rev.signature)
 }
 
 #[cfg(test)]
@@ -393,5 +392,16 @@ mod tests {
         // Both still permit (independent valid actions, not replays of same nonce).
         assert_eq!(verify(&a1, &root_vk, 1000), Decision::Permit);
         assert_eq!(verify(&a2, &root_vk, 1000), Decision::Permit);
+    }
+
+    /// SG-8 (D-23): strict verification of revocation signatures (small-order root key rejected).
+    #[test]
+    fn sg8_revocation_under_small_order_root_key_is_rejected() {
+        let mut weak = [0u8; 32];
+        weak[0] = 1;
+        let mut signature = [0u8; 64];
+        signature[0] = 1;
+        let rev = RevocationProof { target_proof_hash: [9u8; 32], revoked_at: 1, signature };
+        assert!(!verify_revocation_sig(&rev, &VerifyingKey::from_bytes(&weak).unwrap()));
     }
 }

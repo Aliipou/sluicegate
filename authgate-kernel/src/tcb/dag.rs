@@ -2,7 +2,7 @@
 //! Delegation chain validation — the DAG traversal at the heart of v2 security.
 //!
 //! `validate_chain` walks from a leaf capability proof back to the root, verifying:
-//!   1. Every node's ed25519 signature is cryptographically valid.
+//!   1. Every node's ed25519 signature is valid: strict, under a prime-order key (`verify_signed`).
 //!   2. Every node's epoch >= min_epoch (AT-3.1 fix: intermediate delegation nodes
 //!      issued in a compromised epoch cannot serve as valid chain links).
 //!   3. Every intermediate node's issuer_pubkey binds to the parent's subject_id
@@ -16,9 +16,9 @@
 //! AT-5.1 relies on. All capability issuers must have their pubkey enrolled
 //! as SHA-256(pubkey) = subject_id in the granting proof.
 
-use ed25519_dalek::{Signature, VerifyingKey, Verifier};
+use ed25519_dalek::VerifyingKey;
 use sha2::{Digest, Sha256};
-use crate::tcb::types::{CapabilityProof, IssuerRef, RIGHT_DELEGATE};
+use crate::tcb::types::{verify_signed, CapabilityProof, IssuerRef, RIGHT_DELEGATE};
 
 /// A proof's identity, DERIVED from its content: SHA-256(canonical bytes) with `proof_hash` zeroed,
 /// exactly as every producer computes it. The stored `proof_hash` is not signed, so it is never
@@ -90,22 +90,21 @@ pub fn validate_chain(
         }
 
         let msg = current.signing_message();
-        let sig = Signature::from_bytes(&current.signature);
 
         match &current.issuer {
             IssuerRef::Root => {
-                root_key
-                    .verify(&msg, &sig)
-                    .map_err(|_| "root signature verification failed")?;
+                if !verify_signed(root_key, &msg, &current.signature) {
+                    return Err("root signature verification failed");
+                }
                 return Ok(());
             }
 
             IssuerRef::Delegated { parent_hash } => {
                 let issuer_key = VerifyingKey::from_bytes(&current.issuer_pubkey)
                     .map_err(|_| "malformed issuer pubkey in proof")?;
-                issuer_key
-                    .verify(&msg, &sig)
-                    .map_err(|_| "intermediate signature verification failed")?;
+                if !verify_signed(&issuer_key, &msg, &current.signature) {
+                    return Err("intermediate signature verification failed");
+                }
 
                 // The parent is the first bundle proof whose STORED id matches AND whose content really
                 // hashes to that id. `proof_hash` is an attacker-supplied field; without recomputing it a

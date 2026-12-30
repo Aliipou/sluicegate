@@ -200,6 +200,23 @@ impl CanonicalAction {
     }
 }
 
+// Down here so that the line numbers in mutants-allowlist.txt stay true.
+use ed25519_dalek::{Signature, VerifyingKey};
+
+/// D-23 + rv53: a key the TCB accepts as a signer is a non-identity point of the prime-order
+/// subgroup. `VerifyingKey::from_bytes` also loads `A + T` (T of order 8, not "weak"): the secret
+/// of `A` signs strict-valid for it, so one secret would hold two `subject_id = SHA-256(pubkey)`.
+/// No prime-order point has a second (non-canonical) encoding, so accepted key bytes and signing
+/// secrets are one-to-one and comparing signers by key bytes is sound (both tested).
+pub fn is_signer_key(key: &VerifyingKey) -> bool {
+    !key.is_weak() && key.to_edwards().is_torsion_free()
+}
+
+/// The TCB's one signature check: strict Ed25519 under a key `is_signer_key` accepts.
+pub fn verify_signed(key: &VerifyingKey, msg: &[u8], sig: &Bytes64) -> bool {
+    is_signer_key(key) && key.verify_strict(msg, &Signature::from_bytes(sig)).is_ok()
+}
+
 /// The kernel's decision for an action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {

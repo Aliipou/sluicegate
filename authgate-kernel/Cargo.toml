@@ -50,6 +50,8 @@ wasmtime           = { version = "50.0.4", optional = true }
 getrandom = { version = "0.2", features = ["js"] }
 
 [dev-dependencies]
+# hazmat: tests build a valid signature with a non-default nonce (SG-10 regression test).
+ed25519-dalek = { version = "2", features = ["rand_core", "hazmat"] }
 criterion = { version = "0.5", features = ["html_reports"] }
 proptest  = "1"
 wat       = "1"
