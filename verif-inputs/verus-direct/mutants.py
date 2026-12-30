@@ -18,6 +18,7 @@ MUTANTS = [
     ("no-content-hash", "if p.proof_hash == *parent_hash && content_hash_matches(p) {", "if p.proof_hash == *parent_hash {"),
     ("no_leaf_check", "if !content_hash_matches(leaf) {", "if false && !content_hash_matches(leaf) {"),
     ("expiry-boundary", "if current.expiry < now {", "if current.expiry <= now {"),
+    ("find-parent-no-progress", "        i += 1;", "        i *= 1;"),
 ]
 src = open(SRC, encoding="utf-8").read()
 names = sys.argv[1:] or [m[0] for m in MUTANTS]

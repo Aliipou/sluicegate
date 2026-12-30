@@ -13,6 +13,10 @@ case "$1" in
   flip_atten)    apply '(current.rights & !parent.rights) != 0' '(parent.rights & !current.rights) != 0' ;;
   no_epoch)      apply 'if current.epoch < min_epoch {' 'if false && current.epoch < min_epoch {' ;;
   no_leaf_check) apply 'if !content_hash_matches(leaf) {' 'if false && !content_hash_matches(leaf) {' ;;
+  no_parent_content) apply 'if p.proof_hash == *parent_hash && content_hash_matches(p) {' 'if p.proof_hash == *parent_hash {' ;;
+  no_resource)   apply 'if current.resource_hash != parent.resource_hash {' 'if false && current.resource_hash != parent.resource_hash {' ;;
+  no_binding)    apply 'if issuer_key_id(current) != parent.subject_id {' 'if false && issuer_key_id(current) != parent.subject_id {' ;;
+  depth_plus_one) apply 'if depth > MAX_CHAIN_DEPTH {' 'if depth > MAX_CHAIN_DEPTH + 1 {' ;;
   *) echo "unknown mutant $1"; exit 2 ;;
 esac
 git --no-pager diff --stat -- "$f" || true

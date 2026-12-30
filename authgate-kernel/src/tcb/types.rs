@@ -6,8 +6,6 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::tcb::consent::ConsentRecord;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
 
 pub type Bytes16 = [u8; 16];
 pub type Bytes32 = [u8; 32];
@@ -25,6 +23,10 @@ pub const RIGHT_SPAWN: Rights          = 1 << 4;
 pub const RIGHT_NETWORK: Rights        = 1 << 5;
 pub const RIGHT_MODEL_INVOKE: Rights   = 1 << 6;
 pub const RIGHT_POLICY_MODIFY: Rights  = 1 << 7;
+
+// Verus driver only. Kept below the constants so that their line numbers are those of the unannotated file.
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Who issued this capability proof node.
 #[derive(Debug, Clone, PartialEq, Eq)]

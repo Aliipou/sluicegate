@@ -40,6 +40,11 @@ jobs:
           set -o pipefail
           bash ../scripts/verus_dag.sh 2>&1 | tee verus.log
           grep -E "verification results:: [0-9]+ verified, 0 errors" verus.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Same blob - cargo compiled, and Verus read, the committed dag.rs and types.rs
+        run: |
+          bash scripts/proof_same_blob.sh tree authgate-kernel | tee -a "$GITHUB_STEP_SUMMARY"
+          bash scripts/proof_same_blob.sh depinfo authgate-kernel authgate-kernel/target/debug/libauthgate_kernel.d | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash -eo pipefail {0}
       - name: Erasure check - the normal build of the SAME commit passes its tests
         working-directory: authgate-kernel
         shell: bash -eo pipefail {0}
@@ -92,6 +97,15 @@ jobs:
           - name: no_leaf_check
             from: "if !content_hash_matches(leaf) {"
             to: "if false && !content_hash_matches(leaf) {"
+          - name: no-attenuation
+            from: "if (current.rights & !parent.rights) != 0 {"
+            to: "if false && (current.rights & !parent.rights) != 0 {"
+          - name: expiry-boundary
+            from: "if current.expiry < now {"
+            to: "if current.expiry <= now {"
+          - name: find-parent-no-progress
+            from: "        i += 1;"
+            to: "        i *= 1;"
     steps:
       - uses: actions/checkout@v4
       - name: Install the official Verus release and its pinned Rust toolchain
@@ -117,6 +131,9 @@ jobs:
           open(p,'w').write(s.replace(f,t))
           "
           git diff --stat
+      - name: Self-test - the same-blob check must notice this mutant
+        run: |
+          if bash scripts/proof_same_blob.sh tree authgate-kernel; then echo "same-blob check missed a changed dag.rs"; exit 1; fi
       - name: Verus must FAIL with a verification error (a compile error is not a kill)
         working-directory: authgate-kernel
         run: |

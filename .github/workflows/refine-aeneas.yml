@@ -19,7 +19,7 @@ env:
   AENEAS_REV: 6aaefc2be07fd1dc53a4074c383c29b33ff369fb   # AeneasVerif/aeneas main, 2026-12-20
   UPSTREAM_DAG_REV: 80b28ed   # sluicegate main's dag.rs before the Aeneas-subset refactor (iter().find); info-only variant
   TARGET: authgate_kernel::tcb::dag::validate_chain
-  MUTANTS: no_expiry no_delegate flip_atten no_epoch no_leaf_check
+  MUTANTS: no_expiry no_delegate flip_atten no_epoch no_leaf_check no_parent_content no_resource no_binding depth_plus_one
 
 jobs:
   extract-and-prove:
@@ -112,6 +112,15 @@ jobs:
           cp -r "$HOME/src-upstream_find" "$HOME/src-upstream_find_mono"
           extract upstream_find_mono "--monomorphize"
           exit 0
+      - name: Same blob - Charon read the committed dag.rs and types.rs
+        if: always()
+        shell: bash -eo pipefail {0}
+        run: |
+          bash scripts/proof_same_blob.sh llbc authgate-kernel "$HOME/out/original/authgate_kernel.llbc" | tee -a "$GITHUB_STEP_SUMMARY"
+          # self-test: a mutant's extraction must be reported as different, and only for dag.rs
+          rc=0; bash scripts/proof_same_blob.sh llbc authgate-kernel "$HOME/out/no_expiry/authgate_kernel.llbc" > selftest.log || rc=$?
+          cat selftest.log
+          [ "$rc" = 1 ] && grep -q '^DIFFERENT  src/tcb/dag.rs' selftest.log && [ "$(grep -c '^same blob' selftest.log)" = 3 ]
       - name: Install elan
         if: always()
         run: |
@@ -135,8 +144,8 @@ jobs:
           cd "$HOME/aeneas/backends/lean"
           # The SAME model files the FreedomKernel (Lean 4.14) project proves chainOk_eq_walk in, copied verbatim.
           mkdir -p fkmodel
-          cp "$GITHUB_WORKSPACE"/formal/lean4/FreedomKernel/{Chain,ChainBundle}.lean fkmodel/
-          printf '\nlean_lib FKModel where\n  srcDir := "fkmodel"\n  roots := #[`Chain, `ChainBundle]\n' >> lakefile.lean
+          cp "$GITHUB_WORKSPACE"/formal/lean4/FreedomKernel/{Chain,ChainBundle,ChainRules}.lean fkmodel/
+          printf '\nlean_lib FKModel where\n  srcDir := "fkmodel"\n  roots := #[`Chain, `ChainBundle, `ChainRules]\n' >> lakefile.lean
           for v in original $MUTANTS; do
             lib=AuthgateKernel; [ "$v" = original ] || lib="Mut_$v"
             mkdir -p "$lib"
@@ -147,6 +156,8 @@ jobs:
             [ "$lib" = AuthgateKernel ] || sed -i "s/AuthgateKernel\./$lib./g" "$lib"/*.lean
             printf '\nlean_lib %s where\n  globs := #[.submodules `%s]\n' "$lib" "$lib" >> lakefile.lean
           done
+          # after the loop: the per-rule statements are about the original extraction only
+          cp "$GITHUB_WORKSPACE/formal/aeneas-real/ChainRulesReal.lean" AuthgateKernel/
           tail -30 lakefile.lean
       - name: Typecheck the extraction (original)
         if: always()
@@ -183,19 +194,27 @@ jobs:
           # every check runs and reports; the step fails at the end if any of them failed
           cd "$HOME/aeneas/backends/lean"
           fail=0
-          if grep -nE "\bsorry\b|^axiom |\badmit\b|native_decide" AuthgateKernel/Refinement.lean AuthgateKernel/Funs.lean AuthgateKernel/FunsExternal.lean AuthgateKernel/TypesExternal.lean; then
+          if grep -nE "\bsorry\b|^axiom |\badmit\b|native_decide" AuthgateKernel/Refinement.lean AuthgateKernel/ChainRulesReal.lean fkmodel/*.lean AuthgateKernel/Funs.lean AuthgateKernel/FunsExternal.lean AuthgateKernel/TypesExternal.lean; then
             echo "forbidden token (sorry/axiom/admit/native_decide) found: FAIL" | tee -a "$GITHUB_STEP_SUMMARY"; fail=1
           else echo "forbidden tokens: none" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-          rc=0; lake build AuthgateKernel.Refinement > "$HOME/out/refinement.log" 2>&1 || rc=$?
+          rc=0; lake build AuthgateKernel.Refinement AuthgateKernel.ChainRulesReal > "$HOME/out/refinement.log" 2>&1 || rc=$?
           grep -E "error|warning: declaration uses 'sorry'" "$HOME/out/refinement.log" | head -60 || true
           tail -40 "$HOME/out/refinement.log" || true
           echo "refinement original exit: $rc" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$rc" = 0 ] || fail=1
           {
             echo 'import AuthgateKernel.Refinement'
+            echo 'import AuthgateKernel.ChainRulesReal'
             for t in validate_chain_spec validate_chain_refines validate_chain_complete witness_deny_epoch witness_deny_leaf_relabel witness_permit_root both_verdicts_reachable; do
               echo "#print axioms authgate_kernel.refine.$t"
             done
+            for t in validate_chain_ok_iff validate_chain_denies_otherwise accepted_chain_facts forged_entries_never_change_the_verdict; do
+              echo "#print axioms authgate_kernel.refine.$t"
+            done
+            for t in chainOk_iff_path path_every_node path_every_parent path_ends_at_root forged_entries_irrelevant shadow_entry_irrelevant parent_has_the_committed_content witness_shadow_grants_nothing witness_shadow_blocks_nothing witness_unchecked_shadow_would_grant; do
+              echo "#print axioms FreedomKernel.ChainRules.$t"
+            done
+            for t in chainOk_eq_walk chainOk_sound; do echo "#print axioms FreedomKernel.ChainBundle.$t"; done
           } > Ax.lean
           arc=0; lake env lean Ax.lean > "$HOME/out/axioms.log" 2>&1 || arc=$?
           tee -a "$GITHUB_STEP_SUMMARY" < "$HOME/out/axioms.log"
