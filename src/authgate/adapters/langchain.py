@@ -42,9 +42,11 @@ For LangChain v0.2+ with the new tools API:
 from __future__ import annotations
 
 import functools
+import inspect
 from collections.abc import Callable
 from typing import Any
 
+from authgate.adapters._declared import require_declared
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -68,6 +70,7 @@ def kernel_gate(
     def decorator(fn: Callable) -> Callable:
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
+            require_declared(fn.__name__, resources_read, resources_write, flags=flags)
             result = verifier.verify(
                 Action(
                     action_id=f"{agent.name}:{fn.__name__}",
@@ -98,31 +101,35 @@ class FreedomTool:
         description              — tool description
         kernel_verifier          — FreedomVerifier instance
         kernel_agent             — Entity acting as this tool
-        kernel_resources_read    — list[Resource] (default: [])
-        kernel_resources_write   — list[Resource] (default: [])
+        kernel_resources_read / _write / _delegate — list[Resource]; at least one is
+                                   required, [] if the tool touches no resource
     """
 
     name: str = ""
     description: str = ""
     kernel_verifier: FreedomVerifier | None = None
     kernel_agent: Entity | None = None
-    kernel_resources_read: list[Resource] = []
-    kernel_resources_write: list[Resource] = []
+    kernel_resources_read: list[Resource] | None = None
+    kernel_resources_write: list[Resource] | None = None
+    kernel_resources_delegate: list[Resource] | None = None
 
     def _verify(self, action_id: str | None = None) -> None:
-        if self.kernel_verifier is None and self.kernel_agent is None:
-            return
         if self.kernel_verifier is None or self.kernel_agent is None:
             raise PermissionError(
-                f"tool:{self.name} is half configured: set both kernel_verifier and kernel_agent"
+                f"tool:{self.name} is blocked: set both kernel_verifier and kernel_agent"
             )
+        require_declared(
+            self.name,
+            self.kernel_resources_read, self.kernel_resources_write, self.kernel_resources_delegate,
+        )
         result = self.kernel_verifier.verify(
             Action(
                 action_id=action_id or f"{self.kernel_agent.name}:{self.name}",
                 actor=self.kernel_agent,
                 description=f"tool:{self.name}",
-                resources_read=list(self.kernel_resources_read),
-                resources_write=list(self.kernel_resources_write),
+                resources_read=list(self.kernel_resources_read or []),
+                resources_write=list(self.kernel_resources_write or []),
+                resources_delegate=list(self.kernel_resources_delegate or []),
             )
         )
         if not result.permitted:
@@ -132,22 +139,37 @@ class FreedomTool:
         raise NotImplementedError("Implement _run in your tool subclass.")
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
-        self._verify()
+        if not getattr(self._run, "_kernel_gated", False):
+            self._verify()
         return self._run(*args, **kwargs)
 
-    # LangChain compatibility: if BaseTool is available, forward _run through kernel
+    # The gate sits on _run and _arun themselves, so it holds however LangChain reaches them:
+    # run, invoke, ainvoke, and either order of the base classes.
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        try:
-            from langchain_core.tools import BaseTool  # type: ignore[import]
-            if not issubclass(cls, BaseTool):
-                original_run = cls._run
+        for name in ("_run", "_arun"):
+            owner = next((c for c in cls.__mro__ if name in vars(c)), None)
+            if owner is None or owner is FreedomTool or owner.__module__.startswith("langchain"):
+                continue
+            original = vars(owner)[name]
+            if not getattr(original, "_kernel_gated", False):
+                setattr(cls, name, _gated(original))
 
-                @functools.wraps(original_run)
-                def gated_run(self: Any, *args: Any, **kwargs: Any) -> Any:
-                    self._verify()
-                    return original_run(self, *args, **kwargs)
 
-                cls._run = gated_run  # type: ignore[method-assign]
-        except ImportError:
-            pass
+def _gated(original: Callable) -> Callable:
+    if inspect.iscoroutinefunction(original):
+        @functools.wraps(original)
+        async def gated_async(self: Any, *args: Any, **kwargs: Any) -> Any:
+            self._verify()
+            return await original(self, *args, **kwargs)
+
+        gated: Callable = gated_async
+    else:
+        @functools.wraps(original)
+        def gated_sync(self: Any, *args: Any, **kwargs: Any) -> Any:
+            self._verify()
+            return original(self, *args, **kwargs)
+
+        gated = gated_sync
+    gated._kernel_gated = True  # type: ignore[attr-defined]
+    return gated

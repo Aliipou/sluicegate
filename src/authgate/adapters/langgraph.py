@@ -35,6 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from authgate.adapters._declared import require_declared
 from authgate.kernel.entities import Entity, Resource
 from authgate.kernel.verifier import Action, FreedomVerifier
 
@@ -56,6 +57,7 @@ def make_verified_tool(
     name = tool_name or getattr(tool_fn, "__name__", "unknown_tool")
 
     def verified(*args: Any, **kwargs: Any) -> Any:
+        require_declared(name, resources_read, resources_write)
         action = Action(
             action_id=f"langgraph:{name}",
             actor=actor,

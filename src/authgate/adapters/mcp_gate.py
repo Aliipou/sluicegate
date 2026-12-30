@@ -26,7 +26,7 @@ Usage:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from authgate.kernel.entities import Entity, Resource
@@ -38,9 +38,10 @@ class MCPToolCall:
     """Typed representation of an MCP tool invocation."""
     tool_name: str
     arguments: dict[str, Any]
-    resources_read: list[Resource] = field(default_factory=list)
-    resources_write: list[Resource] = field(default_factory=list)
-    resources_execute: list[Resource] = field(default_factory=list)
+    # None: nobody declared it. An empty list: explicitly nothing.
+    resources_read: list[Resource] | None = None
+    resources_write: list[Resource] | None = None
+    resources_execute: list[Resource] | None = None
 
 
 @dataclass
@@ -75,13 +76,23 @@ class MCPGate:
         Verify an MCP tool call. Returns MCPGateResult.
         Call result.raise_if_blocked() to enforce the decision.
         """
+        if call.resources_read is None and call.resources_write is None and call.resources_execute is None:
+            reason = "no resources are declared for this call"
+            return MCPGateResult(
+                permitted=False,
+                verification=VerificationResult(
+                    f"mcp:{call.tool_name}", False, (reason,), (), 0.0, False
+                ),
+                tool_name=call.tool_name,
+                error_message=reason,
+            )
         action = Action(
             action_id=f"mcp:{call.tool_name}",
             actor=self._actor,
             description=f"MCP tool call: {call.tool_name}",
-            resources_read=call.resources_read,
-            resources_write=call.resources_write,
-            resources_delegate=call.resources_execute,
+            resources_read=call.resources_read or [],
+            resources_write=call.resources_write or [],
+            resources_delegate=call.resources_execute or [],
         )
         verification = self._verifier.verify(action)
         return MCPGateResult(
@@ -109,9 +120,9 @@ class MCPGate:
         call = MCPToolCall(
             tool_name=tool_name,
             arguments=arguments,
-            resources_read=resources_read or [],
-            resources_write=resources_write or [],
-            resources_execute=resources_execute or [],
+            resources_read=resources_read,
+            resources_write=resources_write,
+            resources_execute=resources_execute,
         )
         result = self.check(call)
         result.raise_if_blocked()
@@ -122,11 +133,11 @@ class MCPGate:
         Return a wrapped version of handler that gates on verify() before calling through.
 
         resource_mapper(tool_name, arguments) -> (reads, writes, executes) — optional callable
-        that maps tool arguments to resource lists. If None, no resource claims are checked
-        (only sovereignty flags and ownership are verified).
+        that maps tool arguments to resource lists. Without it every call is refused,
+        because nothing says what the call touches.
         """
         def gated(*args: Any, **kwargs: Any) -> Any:
-            reads, writes, executes = [], [], []
+            reads = writes = executes = None
             if resource_mapper is not None:
                 if args:
                     # The mapper sees keyword arguments only.

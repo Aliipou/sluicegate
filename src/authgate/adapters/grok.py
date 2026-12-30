@@ -40,6 +40,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+from authgate.adapters._declared import require_declared
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -98,6 +99,7 @@ class GrokKernelMiddleware:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
                 result = self.check(
                     action_id=f"{self.agent.name}:{fn.__name__}",
                     tool_name=fn.__name__,

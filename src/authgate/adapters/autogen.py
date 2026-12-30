@@ -55,6 +55,7 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+from authgate.adapters._declared import require_declared
 from authgate.kernel import Action, Entity, FreedomVerifier, Resource
 
 
@@ -118,6 +119,7 @@ class AutoGenKernelAdapter:
         def decorator(fn: Callable) -> Callable:
             @functools.wraps(fn)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
+                require_declared(fn.__name__, resources_read, resources_write, resources_delegate, flags=flags)
                 self.check(
                     action_id=f"{self.agent_entity.name}:{fn.__name__}",
                     tool_name=fn.__name__,
@@ -146,12 +148,12 @@ class AutoGenKernelAdapter:
                           a register_function(function_map=...) method.
             function_map: {tool_name: callable} to register.
             resource_map: {tool_name: ([reads], [writes])} resource lists.
-                          Missing entries default to no resources.
+                          A function without an entry is refused when it is called.
         """
         resource_map = resource_map or {}
         gated_map: dict[str, Callable] = {}
         for name, fn in function_map.items():
-            reads, writes = resource_map.get(name, ([], []))
+            reads, writes = resource_map.get(name, (None, None))
             gated_map[name] = self.tool(
                 resources_read=reads,
                 resources_write=writes,
@@ -168,7 +170,8 @@ class AutoGenKernelAdapter:
         """
         resource_map = resource_map or {}
         name = message.get("name", "unknown")
-        reads, writes = resource_map.get(name, ([], []))
+        reads, writes = resource_map.get(name, (None, None))
+        require_declared(name, reads, writes)
         return self.check(
             action_id=name,
             tool_name=name,

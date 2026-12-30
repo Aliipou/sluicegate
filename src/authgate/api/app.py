@@ -17,14 +17,16 @@ Machine rights cannot be self-minted via /claim — only via /delegate with atte
 """
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import tempfile
+import threading
 from collections import Counter
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -35,7 +37,28 @@ from authgate.kernel.audit import AuditLog
 from authgate.kernel.entities import AgentType, Entity, Resource, ResourceType, RightsClaim
 from authgate.kernel.registry import OwnershipRegistry
 
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("duplicate key")
+    return out
+
+
+async def _plain_body(request: Request) -> None:
+    """A POST is only its JSON body: no query string, and no key given twice."""
+    if request.method != "POST":
+        return
+    if request.url.query:
+        raise HTTPException(status_code=422, detail="query parameters are not accepted")
+    try:
+        json.loads(await request.body() or b"null", object_pairs_hook=_unique_keys)
+    except (ValueError, RecursionError):
+        raise HTTPException(status_code=422, detail="body must be JSON without duplicate keys") from None
+
+
 app = FastAPI(
+    dependencies=[Depends(_plain_body)],
     title="AuthGate Verifier",
     description=(
         "Capability-security verifier for agent actions. "
@@ -54,6 +77,7 @@ def _audit_path() -> str:
 _registry = OwnershipRegistry()
 _audit = AuditLog(path=_audit_path())
 _metrics: Counter[str] = Counter()
+_grant_lock = threading.Lock()
 
 
 def _admin_token() -> str:
@@ -84,7 +108,7 @@ def require_admin(
 
 class StrictModel(BaseModel):
     """Request body that refuses a field it does not know, instead of dropping it."""
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class EntityModel(StrictModel):
@@ -179,6 +203,20 @@ def _to_resource(r: ResourceModel) -> Resource:
     return Resource(name=r.name, rtype=rtype, scope=r.scope, is_public=r.is_public)
 
 
+def _require_same_resource(registry: OwnershipRegistry, resource: Resource) -> None:
+    """
+    The registry finds a claim by resource name alone. So here one name means one resource:
+    the same name with another type or scope is refused, when it is granted and when it is used.
+    """
+    for claim in tuple(registry._claims):
+        known = claim.resource
+        if known.name == resource.name and (known.rtype, known.scope) != (resource.rtype, resource.scope):
+            raise HTTPException(
+                status_code=422,
+                detail=f"resource {resource.name!r} is registered with another type or scope",
+            )
+
+
 # ------------ endpoints -------------------------------------------------
 
 @app.get("/health")
@@ -252,6 +290,9 @@ def register_machine(
         v.registry.register_machine(machine, owner)
     except TypeError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except PermissionError:
+        # The registry's message contains the registered token.
+        raise HTTPException(status_code=403, detail="identity_token does not match") from None
     return {"ok": True, "message": f"{machine.name} registered under owner {owner.name}."}
 
 
@@ -276,7 +317,12 @@ def add_claim(
         can_delegate=req.can_delegate,
         confidence=req.confidence,
     )
-    v.registry.add_claim(claim)
+    with _grant_lock:
+        _require_same_resource(v.registry, resource)
+        try:
+            v.registry.add_claim(claim)
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="identity_token does not match") from None
     return {"ok": True, "message": f"Claim registered for {holder.name} on {resource}."}
 
 
@@ -305,7 +351,9 @@ def delegate_claim(
         confidence=req.confidence,
     )
     try:
-        v.registry.delegate(claim, delegated_by=owner)
+        with _grant_lock:
+            _require_same_resource(v.registry, resource)
+            v.registry.delegate(claim, delegated_by=owner)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     return {
@@ -351,6 +399,8 @@ def verify_action(
         self_modification_weakens_verifier=req.self_modification_weakens_verifier,
         machine_coalition_reduces_freedom=req.machine_coalition_reduces_freedom,
     )
+    for resource in (*action.resources_read, *action.resources_write, *action.resources_delegate):
+        _require_same_resource(v.registry, resource)
     result = v.verify(action)
     _metrics["permit" if result.permitted else "deny"] += 1
     return VerificationResponse(
