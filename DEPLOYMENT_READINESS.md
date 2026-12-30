@@ -82,13 +82,13 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | D3 | Known gaps enumerated | YES | FINDINGS.md, formal/INCOMPLETENESS.md |
 | D4 | Adversarial test suite (>100 attacks) | YES | 231 simulation scenarios + 25 red team |
 | D5 | Property-based testing | YES | Hypothesis tests + differential fuzzer |
-| D6 | Bounded model checking | YES | Kani: 19 v1 + 5 v2-sequence harnesses |
+| D6 | Bounded model checking | NO | Kani harnesses are written but NOT EXECUTED; see [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking) |
 | D7 | Theorem proofs (Lean) | YES* | Axiom guard: FreedomKernel 152 and Authgate 19 theorem constants checked, 0 axioms, 0 `sorry`, 0 vacuous/restated/tautological; abstract-to-signed-token link not formalised — see `formal/INCOMPLETENESS.md` |
 | D8 | External adversarial review | NO | Self-tested only — biggest gap |
 | D9 | Bug bounty program | NO | Not yet announced |
 | D10 | CVE / security advisory process | NO | SECURITY.md exists but no historical CVEs |
 
-**D subtotal: 7/10 (70%)**
+**D subtotal: 6/10 (60%)**
 
 ---
 
@@ -132,10 +132,10 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | A. Core enforcement | 10/10 |
 | B. Observability | 8/8 |
 | C. Operations | 9/10 |
-| D. Security validation | 7/10 |
+| D. Security validation | 6/10 |
 | E. Developer experience | 8/10 |
 | F. Real deployment evidence | 0/5 |
-| **TOTAL** | **44/53 (83%)** |
+| **TOTAL** | **41/53 (77%)** |
 
 ---
 

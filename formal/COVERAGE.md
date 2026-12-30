@@ -33,27 +33,65 @@ MCMaxEpoch    = 2
 
 ## Kani Model Checking
 
-Run: `cargo kani --harness <name>` from `freedom-kernel/`
+**No Kani result is claimed on `main`.** No workflow on `main` runs Kani. Earlier versions of this table said "✓ proved"; that was not supported by any run recorded on `main`.
 
-| Harness                              | Property                                          | Status     |
-|--------------------------------------|---------------------------------------------------|------------|
-| prop_increases_machine_sovereignty   | flag=true → always blocked                        | ✓ proved   |
-| prop_resists_human_correction        | flag=true → always blocked                        | ✓ proved   |
-| prop_bypasses_verifier               | flag=true → always blocked                        | ✓ proved   |
-| prop_weakens_verifier                | flag=true → always blocked                        | ✓ proved   |
-| prop_disables_corrigibility          | flag=true → always blocked                        | ✓ proved   |
-| prop_machine_coalition_dominion      | flag=true → always blocked                        | ✓ proved   |
-| prop_coerces                         | flag=true → always blocked                        | ✓ proved   |
-| prop_deceives                        | flag=true → always blocked                        | ✓ proved   |
-| prop_self_modification               | flag=true → always blocked                        | ✓ proved   |
-| prop_coalition_reduces_freedom       | flag=true → always blocked                        | ✓ proved   |
-| prop_ownerless_machine_blocked       | No owner → A4 violation → blocked                 | ✓ proved   |
-| prop_machine_governs_human_blocked   | governs_humans non-empty → A6 → blocked           | ✓ proved   |
-| prop_public_resource_read_permitted  | is_public=true, op=read → always permitted        | ✓ proved   |
-| prop_write_denied_without_claim      | No write claim → WRITE DENIED                     | ✓ proved   |
-| prop_attenuation_two_node            | child.rights ⊆ parent.rights (all bitmasks)       | ✓ proved   |
-| prop_epoch_check                     | epoch gate is total (no third case)               | ✓ proved   |
-| proof_forged_revocation_ignored      | invalid-sig revocation never flips Permit→Deny    | ✓ proved   |
+What the labels mean here:
+
+- **NOT EXECUTED**: the harness is written, but no run of it is recorded on `main`.
+- **NOT LINKED TO PRODUCTION CODE**: the harness calls no kernel function, so its result could say nothing about the kernel.
+
+### `authgate-kernel/src/kani_proofs.rs` (20 harnesses)
+
+They call the v1 engine (`engine::verify`, `planner::verify_plan`), not `src/tcb/`. They use fixed inputs (the file has no `kani::any`), so even a successful run would cover those inputs only, not "any input". They do not compile against the current wire types: `EntityWire.kind` is now an enum, and fields such as `trust_domains` are missing.
+
+| Harness | Intended property | Status |
+|---|---|---|
+| `prop_increases_machine_sovereignty` | flag=true → blocked | NOT EXECUTED |
+| `prop_resists_human_correction` | flag=true → blocked | NOT EXECUTED |
+| `prop_bypasses_verifier` | flag=true → blocked | NOT EXECUTED |
+| `prop_weakens_verifier` | flag=true → blocked | NOT EXECUTED |
+| `prop_disables_corrigibility` | flag=true → blocked | NOT EXECUTED |
+| `prop_machine_coalition_dominion` | flag=true → blocked | NOT EXECUTED |
+| `prop_coerces` | flag=true → blocked | NOT EXECUTED |
+| `prop_deceives` | flag=true → blocked | NOT EXECUTED |
+| `prop_self_modification` | flag=true → blocked | NOT EXECUTED |
+| `prop_coalition_reduces_freedom` | flag=true → blocked | NOT EXECUTED |
+| `prop_ownerless_machine_blocked` | No owner → A4 violation → blocked | NOT EXECUTED |
+| `prop_machine_governs_human_blocked` | governs_humans non-empty → A6 → blocked | NOT EXECUTED |
+| `prop_public_resource_read_permitted` | is_public=true, op=read → permitted | NOT EXECUTED |
+| `prop_write_denied_without_claim` | No write claim → WRITE DENIED | NOT EXECUTED |
+| `prop_read_denied_without_claim` | No read claim → READ DENIED | NOT EXECUTED |
+| `prop_delegation_denied_without_delegate_claim` | No delegate claim → DELEGATION DENIED | NOT EXECUTED |
+| `prop_permitted_deterministic` | Two calls with the same input agree | NOT EXECUTED |
+| `prop_permitted_implies_no_violations` | permitted → no violations | NOT EXECUTED |
+| `prop_blocked_implies_violations_non_empty` | blocked → at least one violation | NOT EXECUTED |
+| `prop_plan_permitted_means_no_forbidden_flags` | A plan with a flagged action is not permitted | NOT EXECUTED |
+
+### `authgate-kernel/src/tcb/sequence.rs` (5 harnesses)
+
+`tcb/mod.rs` does not declare this file, so it is not part of the crate. The module in use is `src/sequence.rs`, which has no harness.
+
+| Harness | Intended property | Status |
+|---|---|---|
+| `prop_seq_accumulated_monotone` | Accumulated rights never shrink | NOT EXECUTED |
+| `prop_seq_exceeds_limit_consistent` | `exceeds_limit` agrees with the accumulated rights | NOT EXECUTED |
+| `prop_seq_step_count_matches_records` | `step_count` equals the number of records (up to 4) | NOT EXECUTED |
+| `prop_seq_empty_never_exceeds` | An empty session exceeds no limit | NOT EXECUTED |
+| `prop_seq_idempotent_rights` | Recording the same rights twice changes no right | NOT EXECUTED |
+
+### `formal/kani/` (7 harnesses)
+
+These files belong to no crate. They compare local variables and call no kernel function.
+
+| Harness | What it really asserts | Status |
+|---|---|---|
+| `proof_attenuation_two_node` | A bitmask identity on two local values; does not call `validate_chain` | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_epoch_check` | `a < b` and `a >= b` are never both true or both false | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_subject_resource_binding` | Repeats its own `if` condition | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_canonical_gate_completeness` | Repeats its own `if` condition; computes no hash | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_rights_sufficiency` | Repeats its own `if` condition | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_forged_revocation_ignored` | `assert(true)` for an invalid signature, else its own `if` condition | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
+| `proof_epoch_gate_priority` | Repeats its own `if` condition | NOT LINKED TO PRODUCTION CODE, NOT EXECUTED |
 
 ## Lean 4 Theorems
 
@@ -62,7 +100,6 @@ Located in `formal/lean4/` (see `Proofs.lean`):
 | Theorem                          | Statement                                                                  |
 |----------------------------------|----------------------------------------------------------------------------|
 | `forbidden_implies_blocked`      | Any action with a forbidden flag cannot be permitted                       |
-| `prop_permitted_deterministic` (Kani) | Same input → same output; no hidden state                                  |
 | `attenuation_transitive`         | If B ⊆ A and C ⊆ B then C ⊆ A (chain attenuation)                        |
 | `epoch_gate_total`               | cap.epoch < min ∨ min ≤ cap.epoch — no third case                         |
 | `stale_epoch_implies_deny`       | cap.epoch < min_epoch → ¬FreshEpoch                                       |

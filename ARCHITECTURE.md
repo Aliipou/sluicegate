@@ -59,7 +59,7 @@ Outside TCB (extension layer):
 
 ## 2. Trusted Computing Base (TCB)
 
-The TCB is the minimal set of code that must be correct for the security properties to hold. Every line is subject to Kani model-checking and Lean 4 proofs.
+The TCB is the minimal set of code that must be correct for the security properties to hold. Lean 4 proofs cover abstract models of it, not the Rust source. No Kani result covers it: the harnesses are NOT EXECUTED (see [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking)).
 
 ### Components
 
