@@ -13,18 +13,19 @@
 
 ### Properties this kernel claims
 
-The kernel makes narrow, mechanically verified claims about a specific
-~200-line Rust function (`engine.rs`). Every claim below is backed by
-either a Kani bounded model-checking harness or a Lean 4 proof with no
-`sorry`. See [`formal/`](formal/) for the artifacts.
+The properties below are claimed with the mechanism named in each row.
+**No Kani run backs any of them:** the Kani harnesses named here are written,
+but no workflow on `main` (reviewed at 98b034f) executes them and they do not compile against the current
+wire types. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking).
+Rows marked Lean 4 are proofs about abstract models, not about the Rust source.
 
 | Property | Mechanism |
 |---|---|
-| All 10 forbidden flags unconditionally produce BLOCKED for any input | Kani: 10 harnesses |
-| A machine with no registered owner is always BLOCKED | Kani: `prop_ownerless_machine_blocked` |
-| A machine that governs a human is always BLOCKED | Kani: `prop_machine_governs_human_blocked` |
-| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Kani: `prop_permitted_implies_no_violations`, `prop_blocked_implies_violations_non_empty` |
-| Verification is deterministic: same input always produces same output | Kani: `prop_permitted_deterministic` |
+| Each of the 10 forbidden flags produces BLOCKED | Kani: 10 harnesses, NOT EXECUTED |
+| A machine with no registered owner is always BLOCKED | Kani: `prop_ownerless_machine_blocked`, NOT EXECUTED |
+| A machine that governs a human is always BLOCKED | Kani: `prop_machine_governs_human_blocked`, NOT EXECUTED |
+| PERMITTED ↔ violations list is empty (and vice versa for BLOCKED) | Kani: `prop_permitted_implies_no_violations`, `prop_blocked_implies_violations_non_empty`, NOT EXECUTED |
+| Verification is deterministic: same input always produces same output | Kani: `prop_permitted_deterministic`, NOT EXECUTED |
 | Delegated authority cannot exceed delegator authority (attenuation) | Lean 4: `MultiAgent.attenuated_trans`, `no_write_escalation`, `withDepth_le`, `Chain.walk_rights`, `Chain.walk_hops` |
 | IFC taint is monotone across a plan; data read is never written to a lower-labelled resource; unknown labels fail closed | Lean 4: `taint_monotone`, `Temporal.plan_no_downflow`, `unknown_label_fails_closed` |
 | A spawned child never receives more claims than its parent holds | Rust test: `verify_spawn` rejects with `ClaimNotHeld` (not a Lean theorem) |

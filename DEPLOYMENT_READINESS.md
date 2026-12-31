@@ -4,7 +4,7 @@
 > If YES → infrastructure. If NO → still research.
 > — Architect review, 2026-05-30
 
-This file is the honest answer.
+This file is the honest answer. **Status: NOT READY** (see [Total score](#total-score)).
 
 ## Scoring rule
 
@@ -82,13 +82,13 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | D3 | Known gaps enumerated | YES | FINDINGS.md, formal/INCOMPLETENESS.md |
 | D4 | Adversarial test suite (>100 attacks) | YES | 231 simulation scenarios + 25 red team |
 | D5 | Property-based testing | YES | Hypothesis tests + differential fuzzer |
-| D6 | Bounded model checking | YES | Kani: 19 v1 + 5 v2-sequence harnesses |
+| D6 | Bounded model checking | NO | Kani harnesses are written but NOT EXECUTED; see [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking) |
 | D7 | Theorem proofs (Lean) | YES* | Axiom guard: FreedomKernel 152 and Authgate 19 theorem constants checked, 0 axioms, 0 `sorry`, 0 vacuous/restated/tautological; abstract-to-signed-token link not formalised — see `formal/INCOMPLETENESS.md` |
 | D8 | External adversarial review | NO | Self-tested only — biggest gap |
 | D9 | Bug bounty program | NO | Not yet announced |
 | D10 | CVE / security advisory process | NO | SECURITY.md exists but no historical CVEs |
 
-**D subtotal: 7/10 (70%)**
+**D subtotal: 6/10 (60%)**
 
 ---
 
@@ -132,10 +132,29 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | A. Core enforcement | 10/10 |
 | B. Observability | 8/8 |
 | C. Operations | 9/10 |
-| D. Security validation | 7/10 |
+| D. Security validation | 6/10 |
 | E. Developer experience | 8/10 |
 | F. Real deployment evidence | 0/5 |
-| **TOTAL** | **44/53 (83%)** |
+| **TOTAL** | **41/53 (77.36%)** |
+
+**Status: NOT READY.** 77.36% is below the 80% that this file requires, and items D6, D8, D9, D10, E10 and F1 to F5 are
+`[NO]`, which the scoring rule calls a gap that blocks production.
+
+### Why the score changed (2026-12-31)
+
+The score fell from 44 to 41 for two separate reasons:
+
+| Step | Points | Percent |
+|---|---|---|
+| Printed before | 44/53 | 83.02% |
+| **Adding error corrected.** The section scores printed at that time (10 + 8 + 9 + 7 + 8 + 0) give 42, not 44 | 42/53 | 79.25% |
+| **D6 set to NO.** No workflow that runs Kani was found | 41/53 | 77.36% |
+
+So the score was below 80% before D6 changed. The adding error hid that.
+
+**Not settled here:** two section scores do not match their own rows. Section C has 10 rows marked `[YES]` or `[YES*]` but
+counts 9, and section E has 9 but counts 8. E9 is marked `[YES*]` although its note says that the tool is only planned.
+Until these rows are checked again, the lower number is used. The status is NOT READY either way.
 
 ---
 
