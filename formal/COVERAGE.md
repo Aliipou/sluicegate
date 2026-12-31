@@ -33,11 +33,11 @@ MCMaxEpoch    = 2
 
 ## Kani Model Checking
 
-**No Kani result is claimed on `main`.** No workflow on `main` runs Kani. Earlier versions of this table said "✓ proved"; that was not supported by any run recorded on `main`.
+**No Kani result is claimed here.** In the state of `main` that was reviewed (`98b034f3d5ece06defacd75a9c87bbe2d096dd10`), no workflow that runs Kani was found. Earlier versions of this table said "✓ proved"; nothing in that state supports it. This does not say that nobody ever ran Kani, only that no such run can be checked from there.
 
 What the labels mean here:
 
-- **NOT EXECUTED**: the harness is written, but no run of it is recorded on `main`.
+- **NOT EXECUTED**: the harness is written, but no workflow in the reviewed state of `main` runs it. Runs elsewhere are not known.
 - **NOT LINKED TO PRODUCTION CODE**: the harness calls no kernel function, so its result could say nothing about the kernel.
 
 ### `authgate-kernel/src/kani_proofs.rs` (20 harnesses)

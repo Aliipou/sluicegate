@@ -205,7 +205,7 @@ What is *not* proved: the runtime assumes Ed25519 EUF-CMA security and the Pytho
 
 ## Why this is the actual win
 
-The project has 1155 tests. The project has 32 Kani harnesses, none of them executed on `main`, and 16 Lean theorems.
+The project has 1155 tests. The project has 32 Kani harnesses (no workflow that runs them was found on `main` at 98b034f) and 16 Lean theorems.
 The project has 8 framework adapters. The project has 6 git branches.
 
 **None of those are the win.** Tests, harnesses, adapters, branches — every

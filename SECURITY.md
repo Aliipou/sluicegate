@@ -15,7 +15,7 @@
 
 The properties below are claimed with the mechanism named in each row.
 **No Kani run backs any of them:** the Kani harnesses named here are written,
-but no workflow on `main` executes them and they do not compile against the current
+but no workflow on `main` (reviewed at 98b034f) executes them and they do not compile against the current
 wire types. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking).
 Rows marked Lean 4 are proofs about abstract models, not about the Rust source.
 

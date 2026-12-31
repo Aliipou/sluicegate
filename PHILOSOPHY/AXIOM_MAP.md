@@ -17,7 +17,7 @@ suggest.** This file states precisely where.
 | Mark | Meaning |
 |---|---|
 | **Lean✓** | A real Lean 4 proof discharges it (not `sorry`/`admit`/`trivial`). |
-| **Kani: NOT EXECUTED** | A harness is written in `kani_proofs.rs`, but no workflow on `main` runs it. It is not evidence. Until 2026-12-31 this map wrongly marked these rows "Kani✓ (per CI)"; see [`formal/COVERAGE.md`](../formal/COVERAGE.md#kani-model-checking). |
+| **Kani: NOT EXECUTED** | A harness is written in `kani_proofs.rs`, but no workflow on `main` (reviewed at 98b034f) runs it. It is not evidence. Until 2026-12-31 this map wrongly marked these rows "Kani✓ (per CI)"; see [`formal/COVERAGE.md`](../formal/COVERAGE.md#kani-model-checking). |
 | **Lean-stub** | A Lean "theorem" exists but is `True := trivial` / `rfl` — it carries no content; the real check, if any, is elsewhere. |
 | **Code-only** | Enforced by a hard check in the trusted core, but not formally proven. |
 | **Ext-only** | Implemented in `extensions/` or `analysis/` (Python, outside the TCB), no proof. |

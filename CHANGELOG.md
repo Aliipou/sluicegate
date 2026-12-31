@@ -130,7 +130,7 @@ verdict before the capability gate, connecting the two products into
 ### Test counts
 - Python: **418 tests** (all passing)
 - Rust TCB: 141 tests + 11 wire.rs tests
-- Kani harnesses: 17 (all proved) — **Correction, 2026-12-31:** not supported; no Kani run is recorded on `main`. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking)
+- Kani harnesses: 17 (all proved) — **Correction, 2026-12-31:** not supported by what was found: at 98b034f, no workflow on `main` runs Kani. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking)
 - Lean 4 theorems: 11
 
 ---
@@ -179,7 +179,7 @@ verdict before the capability gate, connecting the two products into
 
 - Python: **330 tests** (all passing)
 - Rust TCB: 141 tests (plus 11 wire.rs tests)
-- Kani harnesses: 17 (all proved) — **Correction, 2026-12-31:** not supported; no Kani run is recorded on `main`. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking)
+- Kani harnesses: 17 (all proved) — **Correction, 2026-12-31:** not supported by what was found: at 98b034f, no workflow on `main` runs Kani. See [`formal/COVERAGE.md`](formal/COVERAGE.md#kani-model-checking)
 - Lean 4 theorems: 11
 
 ---

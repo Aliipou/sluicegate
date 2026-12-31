@@ -4,7 +4,7 @@
 > If YES → infrastructure. If NO → still research.
 > — Architect review, 2026-05-30
 
-This file is the honest answer.
+This file is the honest answer. **Status: NOT READY** (see [Total score](#total-score)).
 
 ## Scoring rule
 
@@ -135,7 +135,26 @@ or `[YES*]` with caveats they accept. Below 80%: still research-grade.
 | D. Security validation | 6/10 |
 | E. Developer experience | 8/10 |
 | F. Real deployment evidence | 0/5 |
-| **TOTAL** | **41/53 (77%)** |
+| **TOTAL** | **41/53 (77.36%)** |
+
+**Status: NOT READY.** 77.36% is below the 80% that this file requires, and items D6, D8, D9, D10, E10 and F1 to F5 are
+`[NO]`, which the scoring rule calls a gap that blocks production.
+
+### Why the score changed (2026-12-31)
+
+The score fell from 44 to 41 for two separate reasons:
+
+| Step | Points | Percent |
+|---|---|---|
+| Printed before | 44/53 | 83.02% |
+| **Adding error corrected.** The section scores printed at that time (10 + 8 + 9 + 7 + 8 + 0) give 42, not 44 | 42/53 | 79.25% |
+| **D6 set to NO.** No workflow that runs Kani was found | 41/53 | 77.36% |
+
+So the score was below 80% before D6 changed. The adding error hid that.
+
+**Not settled here:** two section scores do not match their own rows. Section C has 10 rows marked `[YES]` or `[YES*]` but
+counts 9, and section E has 9 but counts 8. E9 is marked `[YES*]` although its note says that the tool is only planned.
+Until these rows are checked again, the lower number is used. The status is NOT READY either way.
 
 ---
 
