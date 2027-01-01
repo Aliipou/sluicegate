@@ -34,6 +34,10 @@ jobs:
         working-directory: authgate-kernel
         run: cargo test --lib tcb -- --nocapture 2>&1
 
+      - name: Run registry revocation tests (D-24)
+        working-directory: authgate-kernel
+        run: cargo test --lib registry -- --nocapture 2>&1
+
       - name: Run all lib tests
         working-directory: authgate-kernel
         run: cargo test --lib -- --nocapture 2>&1
