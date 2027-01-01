@@ -83,9 +83,10 @@ curl -s localhost:8000/readyz
 **Rust** (this is the part that carries the security claims):
 
 ```rust
-use authgate_kernel::tcb::{call_gate::CallGate, types::{CanonicalAction, Decision}};
+use authgate_kernel::tcb::{call_gate::{CallGate, TrustedState}, types::{CanonicalAction, Decision}};
 
-let gate = CallGate::new(root_verifying_key);
+// Protocol v2: the epoch floor and the revocation list come from the host, not the action.
+let gate = CallGate::new(root_verifying_key, TrustedState::new(current_min_epoch));
 let mut action = build_canonical_action(/* ... */);
 action.binding_hash = action.compute_hash();
 

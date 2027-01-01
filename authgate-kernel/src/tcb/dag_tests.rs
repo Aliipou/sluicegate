@@ -20,6 +20,8 @@ fn make_root_proof(
 ) -> CapabilityProof {
     let issuer_pubkey = root_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,
@@ -47,6 +49,8 @@ fn make_delegated_proof(
 ) -> CapabilityProof {
     let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
     let mut p = CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id,
         resource_hash,
@@ -76,7 +80,7 @@ fn valid_root_proof_passes() {
     let proof = make_root_proof(&root_sk, [1u8; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
     assert!(validate_chain(
         &proof,
-        std::slice::from_ref(&proof),
+        &vec![proof.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW
@@ -92,7 +96,7 @@ fn wrong_root_key_fails() {
     let proof = make_root_proof(&root_sk, [1u8; 32], RESOURCE, RIGHT_READ, u64::MAX, 1);
     assert!(validate_chain(
         &proof,
-        std::slice::from_ref(&proof),
+        &vec![proof.clone()],
         &other_vk,
         MIN_EPOCH,
         NOW
@@ -126,13 +130,13 @@ fn attenuation_violation_rejected() {
     );
     let result = validate_chain(
         &child,
-        &[parent.clone(), child.clone()],
+        &vec![parent.clone(), child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW,
     );
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("attenuation"));
+    assert!(result.unwrap_err().as_str().contains("attenuation"));
 }
 
 // AT-5.1: attacker with a different key cannot forge delegation from [0xAA;32]
@@ -155,13 +159,13 @@ fn at5_delegation_impersonation_rejected() {
     );
     let result = validate_chain(
         &fake_child,
-        &[parent.clone(), fake_child.clone()],
+        &vec![parent.clone(), fake_child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW,
     );
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("issuer pubkey"));
+    assert!(result.unwrap_err().as_str().contains("issuer pubkey"));
 }
 
 // AT-3.1: intermediate node with stale epoch fails even if leaf epoch is fresh
@@ -190,9 +194,9 @@ fn at3_1_intermediate_stale_epoch_rejected() {
         u64::MAX,
         5,
     );
-    let result = validate_chain(&child, &[parent.clone(), child.clone()], &root_vk, 5, NOW);
+    let result = validate_chain(&child, &vec![parent.clone(), child.clone()], &root_vk, 5, NOW);
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("epoch"));
+    assert!(result.unwrap_err().as_str().contains("epoch"));
 }
 
 // Resource propagation: delegator cannot redirect root-granted R1 authority to R2
@@ -224,13 +228,13 @@ fn resource_mismatch_in_delegation_rejected() {
     );
     let result = validate_chain(
         &child,
-        &[parent.clone(), child.clone()],
+        &vec![parent.clone(), child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW,
     );
     assert!(result.is_err());
-    assert!(result.unwrap_err().contains("resource mismatch"));
+    assert!(result.unwrap_err().as_str().contains("resource mismatch"));
 }
 
 // Valid two-level chain with proper identity binding
@@ -261,7 +265,7 @@ fn valid_two_level_chain() {
     );
     let result = validate_chain(
         &child,
-        &[parent.clone(), child.clone()],
+        &vec![parent.clone(), child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW,
@@ -298,7 +302,7 @@ fn relabelled_proof_cannot_stand_in_for_the_committed_parent() {
     // sanity: honest bundle is accepted
     assert!(validate_chain(
         &child,
-        &[p1.clone(), child.clone()],
+        &vec![p1.clone(), child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW
@@ -309,12 +313,12 @@ fn relabelled_proof_cannot_stand_in_for_the_committed_parent() {
     assert_eq!(
         validate_chain(
             &child,
-            &[p2.clone(), child.clone()],
+            &vec![p2.clone(), child.clone()],
             &root_vk,
             MIN_EPOCH,
             NOW
         ),
-        Err("parent proof not found in bundle")
+        Err(ChainError::ParentNotFound)
     );
 }
 
@@ -347,7 +351,7 @@ fn forged_duplicate_id_does_not_shadow_the_genuine_parent() {
     forged.proof_hash = p1.proof_hash;
     assert!(validate_chain(
         &child,
-        &[forged, p1, child.clone()],
+        &vec![forged, p1, child.clone()],
         &root_vk,
         MIN_EPOCH,
         NOW
@@ -374,8 +378,8 @@ fn tampered_parent_content_is_not_found() {
     let mut tampered = p1.clone();
     tampered.rights = RIGHT_READ | RIGHT_WRITE; // stored proof_hash left unchanged
     assert_eq!(
-        validate_chain(&child, &[tampered, child.clone()], &root_vk, MIN_EPOCH, NOW),
-        Err("parent proof not found in bundle")
+        validate_chain(&child, &vec![tampered, child.clone()], &root_vk, MIN_EPOCH, NOW),
+        Err(ChainError::ParentNotFound)
     );
 }
 
@@ -415,8 +419,8 @@ fn chain(
 #[test]
 fn expired_parent_rejected_even_when_child_is_unexpired() {
     let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW - 1, u64::MAX);
-    let r = validate_chain(&child, &[parent, child.clone()], &vk, MIN_EPOCH, NOW);
-    assert_eq!(r, Err("delegation chain node has expired"));
+    let r = validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW);
+    assert_eq!(r, Err(ChainError::Expired));
 }
 
 #[test]
@@ -425,37 +429,38 @@ fn expired_root_issued_leaf_rejected() {
     let proof = make_root_proof(&root_sk, [1u8; 32], RESOURCE, RIGHT_READ, NOW - 1, 1);
     let r = validate_chain(
         &proof,
-        std::slice::from_ref(&proof),
+        &vec![proof.clone()],
         &root_sk.verifying_key(),
         MIN_EPOCH,
         NOW,
     );
-    assert_eq!(r, Err("delegation chain node has expired"));
+    assert_eq!(r, Err(ChainError::Expired));
 }
 
 #[test]
-fn expiry_boundary_equal_to_now_is_still_valid() {
+fn expiry_boundary_equal_to_now_is_expired() {
+    // D-03: valid iff now < expiry (exclusive).
     let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, NOW, NOW);
     assert!(validate_chain(
         &child,
-        &[parent.clone(), child.clone()],
+        &vec![parent.clone(), child.clone()],
         &vk,
         MIN_EPOCH,
-        NOW
+        NOW - 1
     )
     .is_ok());
-    // one second later both are expired
+    // at expiry both are expired
     assert_eq!(
-        validate_chain(&child, &[parent, child.clone()], &vk, MIN_EPOCH, NOW + 1),
-        Err("delegation chain node has expired")
+        validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW),
+        Err(ChainError::Expired)
     );
 }
 
 #[test]
 fn parent_without_delegate_right_cannot_delegate() {
     let (parent, child, vk) = chain(RIGHT_READ, u64::MAX, u64::MAX);
-    let r = validate_chain(&child, &[parent, child.clone()], &vk, MIN_EPOCH, NOW);
-    assert_eq!(r, Err("delegation chain parent lacks the delegate right"));
+    let r = validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW);
+    assert_eq!(r, Err(ChainError::ParentLacksDelegate));
 }
 
 #[test]
@@ -463,5 +468,31 @@ fn leaf_does_not_need_the_delegate_right_itself() {
     // The right is required of every PARENT, not of the leaf that finally acts.
     let (parent, child, vk) = chain(RIGHT_READ | RIGHT_DELEGATE, u64::MAX, u64::MAX);
     assert_eq!(child.rights & RIGHT_DELEGATE, 0);
-    assert!(validate_chain(&child, &[parent, child.clone()], &vk, MIN_EPOCH, NOW).is_ok());
+    assert!(validate_chain(&child, &vec![parent, child.clone()], &vk, MIN_EPOCH, NOW).is_ok());
+}
+
+/// D3: `ChainError::as_str` gives exactly the pre-D3 reason strings, one distinct text per variant.
+#[test]
+fn chain_error_text() {
+    use ChainError::*;
+    let all = [
+        (LeafHashMismatch, "leaf proof_hash does not match its content"),
+        (EpochTooOld, "delegation chain node epoch predates minimum required epoch"),
+        (Expired, "delegation chain node has expired"),
+        (RootSignatureInvalid, "root signature verification failed"),
+        (MalformedIssuerKey, "malformed issuer pubkey in proof"),
+        (IntermediateSignatureInvalid, "intermediate signature verification failed"),
+        (ParentNotFound, "parent proof not found in bundle"),
+        (ResourceMismatch, "delegation chain resource mismatch"),
+        (IssuerBindingMismatch, "issuer pubkey does not correspond to parent subject identity"),
+        (AttenuationViolation, "attenuation violation: child rights exceed parent"),
+        (ParentLacksDelegate, "delegation chain parent lacks the delegate right"),
+        (DepthLimitExceeded, "delegation chain depth limit exceeded"),
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    for (e, text) in all {
+        assert_eq!(e.as_str(), text);
+        assert_eq!(e.to_string(), text);
+        assert!(seen.insert(text), "duplicate text {text}");
+    }
 }

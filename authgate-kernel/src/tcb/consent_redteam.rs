@@ -20,6 +20,8 @@ const RESOURCE: Bytes32 = [2u8; 32];
 
 fn root_cap(root_sk: &SigningKey, subject: Bytes32, resource: Bytes32, rights: Rights) -> CapabilityProof {
     let mut p = CapabilityProof {
+        version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         proof_hash: [0u8; 32],
         subject_id: subject,
         resource_hash: resource,
@@ -50,6 +52,8 @@ fn consent_signed_by(
     revocable: bool,
 ) -> ConsentRecord {
     let mut c = ConsentRecord {
+        version: crate::tcb::types::PROTOCOL_VERSION,
+        sig_alg: crate::tcb::types::SIG_ALG_ED25519,
         grantor: claimed_grantor,
         grantee,
         resource_hash,
@@ -67,6 +71,12 @@ fn consent_signed_by(
 }
 
 /// Honest, fully valid consent from `grantor_sk`.
+/// Root-signed authority for `grantor_sk` to grant consent over RESOURCE (the trust anchor `engine::verify` now requires).
+fn grantor_auth(root_sk: &SigningKey, grantor_sk: &SigningKey) -> CapabilityProof {
+    let subject: Bytes32 = Sha256::digest(grantor_sk.verifying_key().to_bytes()).into();
+    root_cap(root_sk, subject, RESOURCE, RIGHT_READ | RIGHT_CONSENT_GRANT)
+}
+
 fn valid_consent(
     grantor_sk: &SigningKey,
     grantee: Bytes32,
@@ -80,32 +90,50 @@ fn valid_consent(
     consent_signed_by(grantor_sk, grantor, pk, grantee, resource_hash, rights, expires_at, revocable)
 }
 
+/// v2 (D2): revocations are host state, not action fields. `Sealed` keeps these v1-era tests' call shape: it derefs to
+/// the action and carries the host `TrustedState` (min epoch 1, the revocations the test passes, installed unchecked so
+/// the engine's own signature filter is still what rejects forged ones).
+struct Sealed {
+    action: CanonicalAction,
+    ts: crate::tcb::call_gate::TrustedState,
+}
+impl std::ops::Deref for Sealed {
+    type Target = CanonicalAction;
+    fn deref(&self) -> &CanonicalAction {
+        &self.action
+    }
+}
+impl std::ops::DerefMut for Sealed {
+    fn deref_mut(&mut self) -> &mut CanonicalAction {
+        &mut self.action
+    }
+}
+
 fn seal(
     required_rights: Rights,
     caps: Vec<CapabilityProof>,
     requires_consent: bool,
     consent_proofs: Vec<ConsentRecord>,
     revocation_proofs: Vec<RevocationProof>,
-) -> CanonicalAction {
+) -> Sealed {
     let mut a = CanonicalAction {
+        version: crate::tcb::types::PROTOCOL_VERSION,
         actor_id: ACTOR,
         resource_hash: RESOURCE,
         required_rights,
         capability_proofs: caps,
-        revocation_proofs,
         nonce: [0x77u8; 16],
         timestamp: NOW,
-        min_epoch: 1,
         requires_consent,
         consent_proofs,
         binding_hash: [0u8; 32],
     };
     a.binding_hash = a.compute_hash();
-    a
+    Sealed { action: a, ts: crate::tcb::call_gate::TrustedState::with_revocations_unchecked(1, revocation_proofs) }
 }
 
 fn root_revocation(root_sk: &SigningKey, target: Bytes32) -> RevocationProof {
-    let mut rev = RevocationProof { target_proof_hash: target, revoked_at: NOW - 1, signature: [0u8; 64] };
+    let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: target, revoked_at: NOW - 1, signature: [0u8; 64] };
     rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
     rev
 }
@@ -127,7 +155,7 @@ fn attack_forged_grantor_key_signature_fails() {
     let forged = consent_signed_by(&attacker_sk, victim_id, victim_pk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
 
     let action = seal(RIGHT_READ, vec![cap], true, vec![forged], vec![]);
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
 }
 
 // ── 2. Relabel grantor_pubkey only → identity no longer hash-binds ──────────
@@ -153,7 +181,7 @@ fn attack_resource_swap_via_engine() {
     // Consent covers a DIFFERENT resource than the action's RESOURCE.
     let other = valid_consent(&grantor_sk, ACTOR, [0xEE; 32], RIGHT_READ, 0, true);
     let action = seal(RIGHT_READ, vec![cap], true, vec![other], vec![]);
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
 }
 
 // ── 4. Rights escalation: consent READ, action needs READ|WRITE ─────────────
@@ -164,7 +192,7 @@ fn attack_rights_escalation_denied() {
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
     let action = seal(RIGHT_READ | RIGHT_WRITE, vec![cap], true, vec![c], vec![]);
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
 }
 
 // ── 5. consent.rights == 0 cannot cover any nonzero requirement ─────────────
@@ -216,16 +244,16 @@ fn attack_wrong_grantee_denied() {
     );
 }
 
-// ── 9. Expiry boundary: expires_at == now is still valid (strict <) ─────────
+// ── 9. Expiry boundary (D-03): valid iff now < expires_at, so expires_at == now is EXPIRED ─────────
 #[test]
-fn attack_expiry_boundary_is_inclusive() {
+fn attack_expiry_boundary_is_exclusive() {
     let grantor_sk = SigningKey::generate(&mut OsRng);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, NOW, true);
-    // expires_at == now → "expires_at < now" is false → still valid this second.
-    assert_eq!(verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW), Ok(()));
-    // One second later it is expired.
+    // One tick before expires_at it is valid.
+    assert_eq!(verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW - 1), Ok(()));
+    // At expires_at it is expired (exclusive bound).
     assert_eq!(
-        verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW + 1),
+        verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW),
         Err("consent has expired")
     );
 }
@@ -238,8 +266,9 @@ fn attack_revoked_revocable_consent_denied() {
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
     let rev = root_revocation(&root_sk, c.consent_id);
-    let action = seal(RIGHT_READ, vec![cap], true, vec![c], vec![rev]);
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
+    // D-29: grantor authorised, so the denial comes from the revocation, not the trust anchor.
+    let action = seal(RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![c], vec![rev]);
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
 }
 
 // ── 11. Non-revocable consent ignores a (valid root) revocation ─────────────
@@ -250,8 +279,8 @@ fn attack_nonrevocable_consent_survives_revocation() {
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, false);
     let rev = root_revocation(&root_sk, c.consent_id);
-    let action = seal(RIGHT_READ, vec![cap], true, vec![c], vec![rev]);
-    assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+    let action = seal(RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![c], vec![rev]);
+    assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
 }
 
 // ── 12. Forged (non-root) revocation of a consent is ignored ────────────────
@@ -261,9 +290,9 @@ fn attack_nonroot_consent_revocation_ignored() {
     let grantor_sk = SigningKey::generate(&mut OsRng);
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let c = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
-    let fake = RevocationProof { target_proof_hash: c.consent_id, revoked_at: NOW - 1, signature: [0u8; 64] };
-    let action = seal(RIGHT_READ, vec![cap], true, vec![c], vec![fake]);
-    assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+    let fake = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: c.consent_id, revoked_at: NOW - 1, signature: [0u8; 64] };
+    let action = seal(RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![c], vec![fake]);
+    assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
 }
 
 // ── 13. Inject an extra consent after sealing → binding hash mismatch ───────
@@ -274,7 +303,7 @@ fn attack_inject_consent_after_seal() {
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let mut action = seal(RIGHT_READ, vec![cap], true, vec![], vec![]);
     action.consent_proofs.push(valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true));
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_BINDING));
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_BINDING));
 }
 
 // ── 14. Reorder consents after sealing → binding hash mismatch ──────────────
@@ -287,7 +316,7 @@ fn attack_reorder_consents_after_seal() {
     let b = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, 0, true);
     let mut action = seal(RIGHT_READ, vec![cap], true, vec![a, b], vec![]);
     action.consent_proofs.reverse();
-    assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason } if reason == DENY_BINDING));
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_BINDING));
 }
 
 // ── 15. One valid consent among a pile of broken ones still permits ─────────
@@ -304,8 +333,8 @@ fn attack_valid_needle_in_invalid_haystack() {
     forged.signature = [0u8; 64];
     let good = valid_consent(&grantor_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
 
-    let action = seal(RIGHT_READ, vec![cap], true, vec![expired, wrong_actor, forged, good], vec![]);
-    assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+    let action = seal(RIGHT_READ, vec![cap, grantor_auth(&root_sk, &grantor_sk)], true, vec![expired, wrong_actor, forged, good], vec![]);
+    assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
 }
 
 // ── 16. requires_consent=false: junk consents are never consulted ───────────
@@ -317,7 +346,7 @@ fn attack_flag_off_skips_consent_entirely() {
     let mut junk = valid_consent(&SigningKey::generate(&mut OsRng), [0u8; 32], [0u8; 32], 0, 0, true);
     junk.signature = [0xFF; 64];
     let action = seal(RIGHT_READ, vec![cap], false, vec![junk], vec![]);
-    assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+    assert_eq!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Permit);
 }
 
 // ── 17. HONEST LIMITATION (L2): the TCB cannot bind grantor to true owner ───
@@ -327,15 +356,14 @@ fn attack_flag_off_skips_consent_entirely() {
 // explicitly out of scope. This test documents the behaviour rather than
 // pretending the kernel defends against it.
 #[test]
-fn attack_arbitrary_signer_is_structurally_valid_documented_l2() {
+fn attack_arbitrary_signer_without_root_authority_is_denied() {
     let root_sk = SigningKey::generate(&mut OsRng);
     let stranger_sk = SigningKey::generate(&mut OsRng); // NOT the resource owner
     let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ);
     let c = valid_consent(&stranger_sk, ACTOR, RESOURCE, RIGHT_READ, 0, true);
     let action = seal(RIGHT_READ, vec![cap], true, vec![c], vec![]);
-    // Permits: structurally well-formed consent. Binding grantor→owner is the
-    // policy layer's job (L2). Documented, not a regression.
-    assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+    // FIXED (was documented limitation L2): a well-formed consent from a key the root never authorised is denied.
+    assert!(matches!(verify(&action, &root_sk.verifying_key(), &action.ts, NOW), Decision::Deny { reason } if reason == DENY_CONSENT));
 }
 
 // ── 18. INVARIANT: every consent-gated Permit had a valid covering consent ──
@@ -357,8 +385,8 @@ fn invariant_consent_gated_permit_implies_valid_consent() {
     for (c, expected_ok) in cases {
         let consent_ok = verify_consent(&c, ACTOR, RESOURCE, RIGHT_READ, NOW).is_ok();
         assert_eq!(consent_ok, expected_ok);
-        let action = seal(RIGHT_READ, vec![cap.clone()], true, vec![c], vec![]);
-        let permitted = verify(&action, &root_sk.verifying_key(), NOW) == Decision::Permit;
+        let action = seal(RIGHT_READ, vec![cap.clone(), grantor_auth(&root_sk, &grantor_sk)], true, vec![c], vec![]);
+        let permitted = verify(&action, &root_sk.verifying_key(), &action.ts, NOW) == Decision::Permit;
         // The engine permits a consent-required action IFF a covering consent verifies.
         assert_eq!(permitted, expected_ok);
     }

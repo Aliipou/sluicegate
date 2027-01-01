@@ -66,6 +66,8 @@ fn build(sample: &Value) -> Vec<CapabilityProof> {
             IssuerRef::Delegated { parent_hash }
         };
         let mut p = CapabilityProof {
+            version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+            sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject(idx(node, "subject")),
             resource_hash: [0x10 + u8::try_from(u(node, "resource")).unwrap(); 32],

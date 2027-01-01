@@ -63,7 +63,7 @@ class Rules:
     delegate: bool = True     # parent grant holds the delegate right
     resource: bool = True     # same resource as the parent grant
     identity: bool = True     # delegator is the holder (subject) of the parent grant
-    expiry: bool = True       # every node unexpired at `now`
+    expiry: bool = True       # every node unexpired at `now` (D-03: now < expiry, exclusive)
     epoch: bool = True        # every node's epoch >= min_epoch
     signature: bool = True    # every node signed by the key it claims (root: root key)
     parent: bool = True       # parent present in the bundle with a matching content hash
@@ -109,7 +109,7 @@ class Chain:
         min_epoch = self.min_epoch if min_epoch is None else min_epoch
         cs = [i < self.n]
         if rules.expiry:
-            cs.append(z3.UGE(self.expiry[i], now))
+            cs.append(z3.UGT(self.expiry[i], now))   # D-03: valid iff now < expiry
         if rules.epoch:
             cs.append(z3.UGE(self.epoch[i], min_epoch))
         return z3.And(cs)
@@ -206,7 +206,7 @@ def p_intersection(c, rules):
 
 
 def p_temporal(c, rules):
-    concl = c.over_path(lambda k: z3.And([z3.And(z3.UGE(c.expiry[j], c.now),
+    concl = c.over_path(lambda k: z3.And([z3.And(z3.UGT(c.expiry[j], c.now),
                                                  z3.UGE(c.epoch[j], c.min_epoch))
                                           for j in range(k + 1)]))
     return c.valid(rules), concl
@@ -220,12 +220,12 @@ def p_time_monotone(c, rules):
 
 
 def p_effective_expiry(c, rules):
-    """Accepted at time t  =>  t <= the expiry of EVERY node on the path, so a
+    """Accepted at time t  =>  t < the expiry of EVERY node on the path (D-03), so a
     child's effective lifetime never exceeds any ancestor's (the design's
     "child expiry <= parent expiry", stated for the lifetime that matters; the
     stored field itself is not ordered, see the witness below)."""
     t2 = z3.BitVec("t2", BV)
-    concl = c.over_path(lambda k: z3.And([z3.ULE(t2, c.expiry[j]) for j in range(k + 1)]))
+    concl = c.over_path(lambda k: z3.And([z3.ULT(t2, c.expiry[j]) for j in range(k + 1)]))
     return c.valid(rules, now=t2), concl
 
 
@@ -362,9 +362,16 @@ def witnesses():
                                                        z3.IntVal(1))]))
     out.append(("child stored expiry > parent's is accepted (lifetime bounded by parent instead)",
                 base + [c.valid(), c.root_at(1), z3.UGT(c.expiry[0], c.expiry[1])]))
-    out.append(("boundary: expiry == now and epoch == min_epoch accepted",
-                base + [c.valid(), c.n == 1, c.expiry[0] == c.now, c.epoch[0] == c.min_epoch]))
+    out.append(("boundary: expiry == now + 1 and epoch == min_epoch accepted (D-03)",
+                base + [c.valid(), c.n == 1, c.expiry[0] == c.now + 1, c.epoch[0] == c.min_epoch]))
     return out
+
+
+def expectations():
+    """Queries that MUST be UNSAT (D-03: a node is expired AT its expiry)."""
+    c = Chain("x")
+    return [("boundary: expiry == now is refused (D-03)",
+             [c.domain(), c.valid(), c.n == 1, c.expiry[0] == c.now])]
 
 
 def run_checks(rules: Rules = SPEC) -> bool:
@@ -377,6 +384,13 @@ def run_checks(rules: Rules = SPEC) -> bool:
     for name, cs in witnesses():
         r, _ = check(cs)
         good = r == z3.sat
+        ok &= good
+        print(f"  [{'ok' if good else 'FAIL'}] {name}: {r} ({check.last_secs:.1f}s)")
+
+    print("\n== Expectations (must be UNSAT)")
+    for name, cs in expectations():
+        r, _ = check(cs)
+        good = r == z3.unsat
         ok &= good
         print(f"  [{'ok' if good else 'FAIL'}] {name}: {r} ({check.last_secs:.1f}s)")
 

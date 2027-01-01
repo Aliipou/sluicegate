@@ -7,6 +7,12 @@
 mod hardening_tests {
     use crate::tcb::engine::verify;
     use crate::tcb::types::*;
+    use crate::tcb::call_gate::TrustedState;
+
+    /// v2 (D2): the host's trusted state for this module's tests (min epoch MIN_EPOCH, no revocations).
+    fn trusted() -> TrustedState {
+        TrustedState::new(MIN_EPOCH)
+    }
     use ed25519_dalek::{SigningKey, Signer};
     use proptest::prelude::*;
     use rand_core::OsRng;
@@ -28,6 +34,8 @@ mod hardening_tests {
 
     fn root_cap(sk: &SigningKey, subject: [u8; 32], resource: [u8; 32], rights: Rights, expiry: u64, epoch: u64) -> CapabilityProof {
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -46,6 +54,8 @@ mod hardening_tests {
     fn delegated_cap(del_sk: &SigningKey, parent: &CapabilityProof, subject: [u8; 32], rights: Rights, expiry: u64, epoch: u64) -> CapabilityProof {
         let resource = parent.resource_hash; // same resource as parent (resource propagation)
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -61,16 +71,15 @@ mod hardening_tests {
         p
     }
 
-    fn seal(actor_id: [u8; 32], resource: [u8; 32], rights: Rights, caps: Vec<CapabilityProof>, min_epoch: u64) -> CanonicalAction {
+    fn seal(actor_id: [u8; 32], resource: [u8; 32], rights: Rights, caps: Vec<CapabilityProof>) -> CanonicalAction {
         let mut a = CanonicalAction {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             actor_id,
             resource_hash: resource,
             required_rights: rights,
             capability_proofs: caps,
-            revocation_proofs: vec![],
             nonce: [0xDE; 16],
             timestamp: NOW,
-            min_epoch,
             requires_consent: false,
             consent_proofs: vec![],
             binding_hash: [0; 32],
@@ -80,7 +89,7 @@ mod hardening_tests {
     }
 
     fn make_revocation(root_sk: &SigningKey, target: [u8; 32]) -> RevocationProof {
-        let mut rev = RevocationProof { target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
+        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: target, revoked_at: NOW - 1, signature: [0; 64] };
         rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
         rev
     }
@@ -97,6 +106,8 @@ mod hardening_tests {
         let parent = root_cap(&root_sk, sid(&del_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // Delegator issues child for RESOURCE2 — a different resource.
         let mut child = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE2, // attacker substitutes different resource
@@ -110,8 +121,8 @@ mod hardening_tests {
         child.signature = del_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
 
-        let action = seal(ACTOR, RESOURCE2, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        let result = verify(&action, &root_sk.verifying_key(), NOW);
+        let action = seal(ACTOR, RESOURCE2, RIGHT_READ, vec![parent, child]);
+        let result = verify(&action, &root_sk.verifying_key(), &trusted(), NOW);
         assert!(matches!(result, Decision::Deny { reason: "delegation chain resource mismatch" }));
     }
 
@@ -124,6 +135,8 @@ mod hardening_tests {
         let p2 = delegated_cap(&del1_sk, &p1, sid(&del2_sk), RIGHT_READ, EXPIRY, EPOCH);
         // del2 issues child on RESOURCE2 instead of RESOURCE
         let mut child = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE2,
@@ -137,8 +150,8 @@ mod hardening_tests {
         child.signature = del2_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
 
-        let action = seal(ACTOR, RESOURCE2, RIGHT_READ, vec![p1, p2, child], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        let action = seal(ACTOR, RESOURCE2, RIGHT_READ, vec![p1, p2, child]);
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // ── AT-6: Malformed crypto inputs ────────────────────────────────────────
@@ -149,8 +162,8 @@ mod hardening_tests {
         let root_sk = rk();
         let mut cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         cap.signature = [0u8; 64]; // overwrite with zeros (not a valid signature)
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -158,8 +171,8 @@ mod hardening_tests {
         let root_sk = rk();
         let mut cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         cap.signature[31] ^= 0xFF; // flip last byte of S component
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -169,6 +182,8 @@ mod hardening_tests {
         let root_vk = root_sk.verifying_key();
         // Sign the cap with attacker's key, but claim it's root-signed
         let mut cap = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -181,8 +196,8 @@ mod hardening_tests {
         };
         cap.signature = attacker_sk.sign(&cap.signing_message()).to_bytes(); // but signed by attacker
         cap.proof_hash = Sha256::digest(cap.to_canonical_bytes()).into();
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { .. }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -195,9 +210,9 @@ mod hardening_tests {
         // Re-sign with the del_sk so the signature covers the bad pubkey
         child.signature = del_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
         // VerifyingKey::from_bytes([0;32]) will fail → chain error
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -208,8 +223,8 @@ mod hardening_tests {
         let mut child = delegated_cap(&del_sk, &parent, ACTOR, RIGHT_READ, EXPIRY, EPOCH);
         child.signature = [0xFF; 64]; // invalid signature bytes
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // ── AT-2: Bundle manipulation ────────────────────────────────────────────
@@ -221,8 +236,8 @@ mod hardening_tests {
         let parent = root_cap(&root_sk, sid(&del_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let child = delegated_cap(&del_sk, &parent, ACTOR, RIGHT_READ, EXPIRY, EPOCH);
         // Bundle contains only the child, not the parent → chain traversal fails
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![child], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { reason: "parent proof not found in bundle" }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![child]);
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { reason: "parent proof not found in bundle" }));
     }
 
     #[test]
@@ -233,8 +248,8 @@ mod hardening_tests {
         // Caps for other actors — filtered by L2 (subject_id != ACTOR)
         let noise1 = root_cap(&root_sk, [0x11; 32], RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let noise2 = root_cap(&other_sk, [0x22; 32], RESOURCE, RIGHT_WRITE, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![noise1, valid_cap, noise2], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![noise1, valid_cap, noise2]);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -246,6 +261,8 @@ mod hardening_tests {
         let decoy_parent = root_cap(&root_sk, [0xFF; 32], RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // Child references decoy_parent's hash but decoy_parent's subject != del_sk's identity
         let mut child = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -259,57 +276,64 @@ mod hardening_tests {
         child.signature = del_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
         // Bundle: real_parent (correct but not referenced), decoy_parent (referenced but wrong subject)
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![real_parent, decoy_parent, child], MIN_EPOCH);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![real_parent, decoy_parent, child]);
         // AT-5.1: del_sk identity != decoy_parent.subject_id → denied
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Deny { .. }));
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // ── AT-3: Revocation edge cases ──────────────────────────────────────────
 
     #[test]
     fn permit_revocation_targeting_nonexistent_proof_hash() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = rk();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let rev = make_revocation(&root_sk, [0x00; 32]); // targets a hash not in bundle
-        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        action.revocation_proofs.push(rev);
+        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        revs.push(rev);
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Permit);
     }
 
     #[test]
     fn permit_fifty_forged_revocations_all_ignored() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = rk();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
+        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
         for i in 0u8..50 {
-            action.revocation_proofs.push(RevocationProof {
+            revs.push(RevocationProof {
+                version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 target_proof_hash: cap.proof_hash,
                 revoked_at: NOW,
                 signature: [i; 64], // all invalid
             });
         }
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_sk.verifying_key(), &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Permit);
     }
 
     #[test]
     fn deny_valid_revocation_among_forged_ones() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = rk();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let valid_rev = make_revocation(&root_sk, cap.proof_hash);
-        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
+        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
         // 49 forged + 1 valid revocation
         for i in 0u8..49 {
-            action.revocation_proofs.push(RevocationProof {
+            revs.push(RevocationProof {
+                version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 target_proof_hash: cap.proof_hash,
                 revoked_at: NOW,
                 signature: [i; 64],
             });
         }
-        action.revocation_proofs.push(valid_rev);
+        revs.push(valid_rev);
         action.binding_hash = action.compute_hash();
-        assert!(matches!(verify(&action, &root_sk.verifying_key(), NOW),
+        assert!(matches!(verify(&action, &root_sk.verifying_key(), &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW),
             Decision::Deny { reason: "capability has been explicitly revoked" }));
     }
 
@@ -342,9 +366,9 @@ mod hardening_tests {
         // The last proof's subject is actor_sk's identity; actor sends action using that identity
         let actor_id = proofs[actor_cap_idx].subject_id;
         // Seal action with the full bundle
-        let action = seal(actor_id, RESOURCE, RIGHT_READ, proofs.clone(), MIN_EPOCH);
+        let action = seal(actor_id, RESOURCE, RIGHT_READ, proofs.clone());
         let _ = actor_sk; // used for identity derivation
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -354,9 +378,9 @@ mod hardening_tests {
         let root_vk = root_sk.verifying_key();
         let (proofs, actor_sk) = build_chain(&root_sk, 18);
         let actor_id = proofs[proofs.len() - 1].subject_id;
-        let action = seal(actor_id, RESOURCE, RIGHT_READ, proofs, MIN_EPOCH);
+        let action = seal(actor_id, RESOURCE, RIGHT_READ, proofs);
         let _ = actor_sk;
-        assert!(matches!(verify(&action, &root_vk, NOW),
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "delegation chain depth limit exceeded" }));
     }
 
@@ -369,9 +393,9 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -380,11 +404,11 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         // Recompute with a very old timestamp — still permits (clock is caller's concern)
         action.timestamp = 0;
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── Rights arithmetic edge cases ─────────────────────────────────────────
@@ -395,8 +419,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, 0, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, 0, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -404,8 +428,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, u64::MAX, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = seal(ACTOR, RESOURCE, u64::MAX, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     #[test]
@@ -413,8 +437,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, u64::MAX, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, u64::MAX, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, u64::MAX, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -424,8 +448,8 @@ mod hardening_tests {
         let root_vk = root_sk.verifying_key();
         let cap_rights = !RIGHT_POLICY_MODIFY;
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, cap_rights, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, RIGHT_POLICY_MODIFY, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = seal(ACTOR, RESOURCE, RIGHT_POLICY_MODIFY, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     #[test]
@@ -435,8 +459,8 @@ mod hardening_tests {
         let root_vk = root_sk.verifying_key();
         let custom_right = 1u64 << 63;
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, custom_right, EXPIRY, EPOCH);
-        let action = seal(ACTOR, RESOURCE, custom_right, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, custom_right, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── Epoch / expiry boundary precision ───────────────────────────────────
@@ -446,8 +470,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, u64::MAX);
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], u64::MAX);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &TrustedState::new(u64::MAX), NOW), Decision::Permit);
     }
 
     #[test]
@@ -455,8 +479,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, 999);
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], u64::MAX);
-        assert!(matches!(verify(&action, &root_vk, NOW),
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &TrustedState::new(u64::MAX), NOW),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }));
     }
 
@@ -466,8 +490,8 @@ mod hardening_tests {
         let root_sk = rk();
         let root_vk = root_sk.verifying_key();
         let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, u64::MAX, EPOCH);
-        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, u64::MAX), Decision::Permit);
+        let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), u64::MAX), Decision::Permit);
     }
 
     // ── Proptest: arithmetic invariants ──────────────────────────────────────
@@ -484,10 +508,10 @@ mod hardening_tests {
             let min_epoch = cap_epoch + extra;
             let root_sk = rk();
             let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, cap_epoch);
-            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], min_epoch);
+            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
             prop_assert!(
                 matches!(
-                    verify(&action, &root_sk.verifying_key(), NOW),
+                    verify(&action, &root_sk.verifying_key(), &TrustedState::new(min_epoch), NOW),
                     Decision::Deny { reason: "capability epoch predates minimum required epoch" }
                 ),
                 "expected stale-epoch Deny"
@@ -503,10 +527,10 @@ mod hardening_tests {
             let now = expiry + extra;
             let root_sk = rk();
             let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, expiry, EPOCH);
-            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
             prop_assert!(
                 matches!(
-                    verify(&action, &root_sk.verifying_key(), now),
+                    verify(&action, &root_sk.verifying_key(), &trusted(), now),
                     Decision::Deny { reason: "capability has expired" }
                 ),
                 "expected expired-capability Deny"
@@ -521,10 +545,10 @@ mod hardening_tests {
             let required = missing_bit;
             let root_sk = rk();
             let cap = root_cap(&root_sk, ACTOR, RESOURCE, cap_rights, EXPIRY, EPOCH);
-            let action = seal(ACTOR, RESOURCE, required, vec![cap], MIN_EPOCH);
+            let action = seal(ACTOR, RESOURCE, required, vec![cap]);
             prop_assert!(
                 matches!(
-                    verify(&action, &root_sk.verifying_key(), NOW),
+                    verify(&action, &root_sk.verifying_key(), &trusted(), NOW),
                     Decision::Deny { reason: "capability does not grant required rights" }
                 ),
                 "expected insufficient-rights Deny"
@@ -538,8 +562,8 @@ mod hardening_tests {
             let cap_rights = required | extra_bits; // required bits + any extras
             let root_sk = rk();
             let cap = root_cap(&root_sk, ACTOR, RESOURCE, cap_rights, EXPIRY, EPOCH);
-            let action = seal(ACTOR, RESOURCE, required, vec![cap], MIN_EPOCH);
-            prop_assert_eq!(verify(&action, &root_sk.verifying_key(), NOW), Decision::Permit);
+            let action = seal(ACTOR, RESOURCE, required, vec![cap]);
+            prop_assert_eq!(verify(&action, &root_sk.verifying_key(), &trusted(), NOW), Decision::Permit);
         }
 
         /// Modifying any byte of actor_id or resource_hash after sealing → binding mismatch
@@ -547,11 +571,11 @@ mod hardening_tests {
         fn prop_tamper_actor_id_byte_denies(byte_idx in 0usize..32, flip in 1u8..=255) {
             let root_sk = rk();
             let cap = root_cap(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-            let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+            let mut action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
             action.actor_id[byte_idx] ^= flip;
             prop_assert!(
                 matches!(
-                    verify(&action, &root_sk.verifying_key(), NOW),
+                    verify(&action, &root_sk.verifying_key(), &trusted(), NOW),
                     Decision::Deny { reason: "canonical binding hash mismatch" }
                 ),
                 "expected binding-hash-mismatch Deny"
@@ -569,6 +593,8 @@ mod hardening_tests {
             let del_sk = rk();
             let parent = root_cap(&root_sk, sid(&del_sk), RESOURCE, parent_rights, EXPIRY, EPOCH);
             let mut child = CapabilityProof {
+                version: crate::tcb::types::PROTOCOL_VERSION,
+                sig_alg: crate::tcb::types::SIG_ALG_ED25519,
                 proof_hash: [0; 32],
                 subject_id: ACTOR,
                 resource_hash: RESOURCE,
@@ -581,10 +607,10 @@ mod hardening_tests {
             };
             child.signature = del_sk.sign(&child.signing_message()).to_bytes();
             child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
-            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
+            let action = seal(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
             prop_assert!(
                 matches!(
-                    verify(&action, &root_sk.verifying_key(), NOW),
+                    verify(&action, &root_sk.verifying_key(), &trusted(), NOW),
                     Decision::Deny { reason: "attenuation violation: child rights exceed parent" }
                 ),
                 "expected attenuation-violation Deny"

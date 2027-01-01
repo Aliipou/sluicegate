@@ -1,0 +1,24 @@
+# Protocol v2 (owner decision D2) planted mutants: drop the domain tag, take min_epoch from the adapter,
+# omit the issuer from the capability hash, skip the version check. Each must make a kernel test FAIL
+# (a compile error is not a kill); kills count only if the unmutated tree passed first in the same run.
+name: protocol-v2-mutants
+
+on:
+  push:
+    branches: [main, feat/protocol-v2]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Base run then 4 planted mutants
+        run: python3 scripts/protocol_v2_mutants.py
