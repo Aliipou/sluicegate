@@ -21,15 +21,16 @@ def ResourceBinding (a : CanonicalAction) (cap : CapProof) : Prop :=
 -- ─── INV-EXPIRY ─────────────────────────────────────────────────────────────
 -- Every accepted capability proof has not expired at the time of verification.
 def NotExpired (a : CanonicalAction) (cap : CapProof) : Prop :=
-  a.now ≤ cap.expiry
+  a.now < cap.expiry
 
 -- ─── INV-EPOCH ──────────────────────────────────────────────────────────────
 -- Every accepted capability proof was issued in or after the required epoch.
 -- This closes the "stale-but-valid resurrection" attack:
 -- even a cryptographically valid, non-expired proof is rejected if its epoch
 -- predates what the caller requires.
-def FreshEpoch (a : CanonicalAction) (cap : CapProof) : Prop :=
-  a.minEpoch ≤ cap.epoch
+-- v2: the required epoch is the HOST's (`TrustedState.minEpoch`), never a field of the adapter-built action.
+def FreshEpoch (ts : TrustedState) (cap : CapProof) : Prop :=
+  ts.minEpoch ≤ cap.epoch
 
 -- ─── INV-ATTENUATION ────────────────────────────────────────────────────────
 -- In any valid delegation chain, child rights are a subset of parent rights.
@@ -59,12 +60,12 @@ def ValidRevocation (rev : RevProof) : Prop :=
 -- ─── INV-PERMIT-REQUIRES-ALL ────────────────────────────────────────────────
 -- The master safety theorem: Permit implies ALL nine conditions hold for every
 -- capability proof in the action.
-def PermitImpliesAllInvariants (a : CanonicalAction) : Prop :=
+def PermitImpliesAllInvariants (ts : TrustedState) (a : CanonicalAction) : Prop :=
   ∀ cap ∈ a.caps,
     SubjectBinding a cap ∧
     ResourceBinding a cap ∧
     NotExpired a cap ∧
-    FreshEpoch a cap ∧
+    FreshEpoch ts cap ∧
     SufficientRights a cap ∧
     ValidSignature cap
 

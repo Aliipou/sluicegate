@@ -50,15 +50,19 @@ structure RevProof where
   sigBytes   : List Nat
   deriving Repr
 
--- An action request (canonical form).
+-- An action request (canonical form). Protocol v2 (owner decision D2, MB-F1): the adapter builds this, so it
+-- carries NO minimum epoch and NO revocations; those are the host's `TrustedState` below.
 structure CanonicalAction where
   actorId        : PrincipalId
   resourceId     : ResourceId
   requiredRights : Rights
   caps           : List CapProof
-  revocations    : List RevProof
   now            : Timestamp
-  minEpoch       : Epoch
+
+-- The host's trusted state (Rust: `tcb::call_gate::TrustedState`, owned by the `CallGate`).
+structure TrustedState where
+  minEpoch    : Epoch
+  revocations : List RevProof
   -- No `deriving Repr`: `requiredRights : Rights` is a `Finset` (see CapProof).
 
 -- The decision type.

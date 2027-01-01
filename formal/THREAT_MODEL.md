@@ -40,7 +40,7 @@ Everything else (semantic correctness of the LLM's intent, correctness of the ad
 │  CanonicalAction construction (by adapter)            │
 │  Root key custody and rotation                        │
 │  Clock source (caller provides `now`)                 │
-│  Session policy (caller sets min_epoch, session limit)│
+│  Session policy (host sets min_epoch, session limit)  │
 └───────────────────────────────────────────────────────┘
 ```
 
@@ -71,7 +71,7 @@ Everything else (semantic correctness of the LLM's intent, correctness of the ad
 | AT-1.2 | Modify resource_hash after sealing | binding_hash | ✅ closed |
 | AT-1.3 | Modify nonce after sealing | binding_hash | ✅ closed |
 | AT-1.4 | Modify timestamp after sealing | binding_hash | ✅ closed |
-| AT-1.5 | Lower min_epoch after sealing | binding_hash | ✅ closed |
+| AT-1.5 | Lower min_epoch (after sealing, or by the adapter before sealing: MB-F1) | protocol v2: min_epoch is host state (`TrustedState`), the action has no such field (docs/PROTOCOL_V2.md). v1 relied on binding_hash, which the adapter itself recomputes | ✅ closed by v2 (tests `mb_f1_*`, mutant `adapter_min_epoch`; TLA broken variant) |
 | AT-1.6 | Inject extra cap after sealing | length-prefixed list in binding_hash | ✅ closed |
 | AT-1.7 | Remove cap after sealing | length-prefixed list in binding_hash | ✅ closed |
 
@@ -91,7 +91,8 @@ Everything else (semantic correctness of the LLM's intent, correctness of the ad
 |---|---|---|---|
 | AT-3.1 | Stale intermediate delegation node | chain-wide epoch check in validate_chain | ✅ closed (this session) |
 | AT-3.2 | Mixed-epoch bundle (one fresh, one stale) | each cap checked independently | ✅ closed |
-| AT-3.3 | Revocation forgery | only root-signed revocations accepted | ✅ closed |
+| AT-3.3 | Revocation forgery | only root-signed v2 revocations accepted | ✅ closed |
+| AT-3.6 | Adapter omits a revocation (MB-F1) | protocol v2: revocations live in the host `TrustedState`, not the action | ✅ closed by v2 (`mb_f1_adapter_cannot_drop_a_revocation`) |
 | AT-3.4 | Revocation of unrelated proof | proof_hash matching | ✅ closed |
 | AT-3.5 | Replay across sessions | nonce committed in binding_hash | ✅ closed |
 
@@ -146,7 +147,7 @@ Everything else (semantic correctness of the LLM's intent, correctness of the ad
 
 | Invariant | TLA+ name | Rust enforcement |
 |---|---|---|
-| I1 EpochSafety | `EpochSafety` | `engine.rs`: `cap.epoch < action.min_epoch` |
+| I1 EpochSafety | `EpochSafety` | `engine.rs`: `cap.epoch < min_epoch` with `min_epoch = trusted.min_epoch()` (v2) |
 | I2 IdentityBinding | `IdentityBinding` | `dag.rs`: `SHA-256(issuer_pubkey) == parent.subject_id` |
 | I3 Attenuation | `Attenuation` | `dag.rs`: `(child.rights & !parent.rights) != 0` |
 | I4 RevocationSafety | `RevocationSafety` | `engine.rs`: layer 3 revocation check |

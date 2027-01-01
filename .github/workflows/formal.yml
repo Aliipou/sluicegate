@@ -5,7 +5,7 @@ name: Formal verification
 
 on:
   push:
-    branches: [main, integration, spec-core, tcb-core, with-legitimacy]
+    branches: [main, integration, spec-core, tcb-core, with-legitimacy, feat/protocol-v2]
     paths:
       - "formal/**"
       - ".github/workflows/formal.yml"
@@ -57,6 +57,22 @@ jobs:
           bash scripts/proof-gates/tlc-gate.sh run "$PWD/formal/tla2tools.jar" \
             formal MC_AuthGateV3 formal/tlc-invariants.txt -workers 4 -tool
           echo "TLC green; bounded parameters: formal/COVERAGE.md"
+
+      # Protocol v2 (D2, MB-F1): the same model with the v1 rule (Verify uses the epoch the adapter claims) must be
+      # refuted. A kill counts only after the gated v2 run above passed in this job.
+      - name: Broken variant (v1 / MB-F1, adapter-chosen epoch) must violate EpochSafety
+        working-directory: formal
+        run: |
+          set +e
+          java -XX:+UseParallelGC -cp tla2tools.jar tlc2.TLC -config MC_AuthGateV3_broken_adapter_epoch.cfg \
+            -workers 4 MC_AuthGateV3 > broken.log 2>&1
+          rc=$?
+          grep -E "is violated|states generated|^Error" broken.log | head -5
+          if [ "$rc" != 0 ] && grep -q "Invariant EpochSafety is violated" broken.log; then
+            echo "broken variant refuted (EpochSafety violated), TLC exit $rc" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "broken variant NOT refuted (exit $rc)"; tail -30 broken.log; exit 1
+          fi
 
   lean:
     name: Lean 4 — FreedomKernel

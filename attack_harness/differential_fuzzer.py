@@ -91,7 +91,7 @@ def _py_verify(actor_id, resource_hash, required_rights, min_epoch,
         found_actor_cap = True
         if cap.get("resource_hash") != resource_hash:
             return False, "capability resource mismatch"
-        if cap.get("expiry", 9999) < now:
+        if cap.get("expiry", 9999) <= now:  # D-03: valid iff now < expiry
             return False, "capability has expired"
         if cap.get("epoch", 0) < min_epoch:
             return False, "capability epoch predates minimum required epoch"

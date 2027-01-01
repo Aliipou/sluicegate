@@ -22,6 +22,8 @@ const NOW: u64 = 10_000;
 
 fn make_action(root_sk: &SigningKey, rights: Rights) -> CanonicalAction {
     let mut p = CapabilityProof {
+        version: PROTOCOL_VERSION,
+        sig_alg: SIG_ALG_ED25519,
         proof_hash: [0; 32],
         subject_id: ACTOR,
         resource_hash: RESOURCE,
@@ -35,14 +37,13 @@ fn make_action(root_sk: &SigningKey, rights: Rights) -> CanonicalAction {
     p.signature = root_sk.sign(&p.signing_message()).to_bytes();
     p.proof_hash = Sha256::digest(p.to_canonical_bytes()).into();
     let mut a = CanonicalAction {
+        version: PROTOCOL_VERSION,
         actor_id: ACTOR,
         resource_hash: RESOURCE,
         required_rights: rights,
         capability_proofs: vec![p],
-        revocation_proofs: vec![],
         nonce: [0xEE; 16],
         timestamp: NOW,
-        min_epoch: 1,
         requires_consent: false,
         consent_proofs: vec![],
         binding_hash: [0; 32],
@@ -57,7 +58,7 @@ fn run(rights: Rights, wat: &'static str) -> SandboxResult {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let root_sk = SigningKey::generate(&mut OsRng);
-        let executor = SandboxedExecutor::new(root_sk.verifying_key());
+        let executor = SandboxedExecutor::new(root_sk.verifying_key(), crate::tcb::call_gate::TrustedState::new(1));
         let action = make_action(&root_sk, rights);
         let wasm = wat::parse_str(wat).expect("valid WAT");
         let _ = tx.send(executor.execute(&action, &wasm, vec![], NOW));
@@ -182,10 +183,10 @@ fn limits_are_configurable() {
     let wasm = wat::parse_str(wat).expect("valid WAT");
     let action = make_action(&root_sk, RIGHT_READ);
     let small = SandboxLimits { fuel: 1_000, ..SandboxLimits::default() };
-    let tight = SandboxedExecutor::with_limits(root_sk.verifying_key(), small);
+    let tight = SandboxedExecutor::with_limits(root_sk.verifying_key(), crate::tcb::call_gate::TrustedState::new(1), small);
     assert_eq!(tight.limits(), small);
     let r = tight.execute(&action, &wasm, vec![], NOW);
     assert_runtime_error_mentions(&r, "fuel");
-    let roomy = SandboxedExecutor::new(root_sk.verifying_key());
+    let roomy = SandboxedExecutor::new(root_sk.verifying_key(), crate::tcb::call_gate::TrustedState::new(1));
     assert!(roomy.execute(&action, &wasm, vec![], NOW).is_executed());
 }

@@ -37,14 +37,18 @@
        (see MCActions). Cap() and Act() take these as parameters; the nine
        original MC caps/actions keep their MC values. `now` is the action's
        timestamp (ExecuteVerify(a, a.timestamp)) instead of a free 0..MaxEpoch:
-       for the original caps (expiry 2 >= every now) the decision is the same,
+       for the original caps (expiry 2 > their timestamp 1) the decision is the same,
        and the audit entry then records the time it was decided at. Proof hashes
        stay unique within every bundle (FindParent needs that) but are reused
        across bundles as names: revoking a name revokes every cap carrying it,
        which only adds behaviours.
    A9. ExpiryBinding (added; the MC has no expiry invariant): every Permit was
        decided while the actor's caps were unexpired. PermitSoundness also
-       requires c.expiry >= timestamp for its witness cap.
+       requires c.expiry > timestamp for its witness cap.
+  A10. Protocol v2 / D-03: every expiry guard is exclusive (now < expiry), and
+       ShortCap's expiry is 1 (it was 0) so it is still live at 0 and expired at 2.
+       OPEN: this model still carries min_epoch in the action (v1 shape); the
+       TLC spec formal/AuthGateV3.tla models v2's host-owned epoch.
 
   Checks (scripts/apalache/run.sh). All results hold for THIS finite instance
   only (its actors, caps, actions, epochs 0..2, chains of depth <= 2), not for
@@ -111,7 +115,7 @@ StaleIntermediateCap == Cap("h5", "a2", "r1", R, 2, 0, "Delegated", "h1", "pk1",
 WideRootCap          == Cap("h1", "a1", "r1", RW, 2, 1, "Root",      "",   "pk0", TRUE)
 NarrowDelegCap       == Cap("h2", "a2", "r1", R,  2, 1, "Delegated", "h1", "pk1", TRUE)
 EscalDelegCap        == Cap("h2", "a2", "r1", RW, 2, 1, "Delegated", "h1", "pk1", TRUE)
-ShortCap             == Cap("h3", "a1", "r1", R,  0, 1, "Root",      "",   "pk0", TRUE)
+ShortCap             == Cap("h3", "a1", "r1", R,  1, 1, "Root",      "",   "pk0", TRUE)
 R2Cap                == Cap("h4", "a1", "r2", R,  2, 1, "Root",      "",   "pk0", TRUE)
 
 \* @type: (Str, Str, Set(Str), Int, Int, Set($cap), Bool) => $action;
@@ -137,7 +141,7 @@ MCActions == {
   Act("a1", "r1", {"WRITE"}, 1, 1, {RootCap}, TRUE),                      \* EscalationAction
   Act("a2", "r1", {"READ"},  1, 1, {StaleIntermediateCap, RootCap}, TRUE),\* StaleIntermediateAction
   \* A8 (expected decision): strict-subset delegation (Permit), delegation that
-  \* widens rights (Deny), expiry 0 used at 0 (Permit) and at 2 (Deny), a cap
+  \* widens rights (Deny), expiry 1 used at 0 (Permit) and at 2 (Deny), a cap
   \* on r2 used for r2 (Permit) and for r1 (Deny).
   NarrowDelegAction, EscalDelegAction, ShortLiveAction, ShortExpiredAction,
   R2Action, WrongResourceAction
@@ -181,7 +185,7 @@ Verify(action, revoked_set_var, now) ==
     LET actor_caps == {c \in action.cap_bundle : c.subject_id = action.actor_id}
         valid_caps == {c \in actor_caps :
           /\ c.resource_hash = action.resource_hash
-          /\ c.expiry >= now
+          /\ c.expiry > now
           /\ c.epoch >= action.min_epoch
           /\ ValidChain(c, action.cap_bundle, action.min_epoch)
           /\ action.required_rights \subseteq c.rights
@@ -283,7 +287,7 @@ ResourceBinding ==
 ExpiryBinding ==
   \A e \in audit_log : IsPermit(e) =>
     \A c \in e.action.cap_bundle :
-      c.subject_id = e.action.actor_id => c.expiry >= e.action.timestamp
+      c.subject_id = e.action.actor_id => c.expiry > e.action.timestamp
 
 ChainEpoch ==
   \A e \in audit_log : IsPermit(e) =>
@@ -301,7 +305,7 @@ PermitSoundness ==
       /\ c.subject_id = e.action.actor_id
       /\ c.resource_hash = e.action.resource_hash
       /\ c.epoch >= e.action.min_epoch
-      /\ c.expiry >= e.action.timestamp
+      /\ c.expiry > e.action.timestamp
       /\ ValidChain(c, e.action.cap_bundle, e.action.min_epoch)
       /\ e.action.required_rights \subseteq c.rights
       /\ c.proof_hash \notin e.revoked_at

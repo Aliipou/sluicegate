@@ -3,7 +3,8 @@
 //!
 //! Design decisions (settled):
 //!   - Option B: root key passed as parameter. No global singleton. Caller controls trust anchor.
-//!   - Epoch-based primary revocation: advancing `min_epoch` in the action invalidates
+//!   - Protocol v2 (D2, MB-F1): `min_epoch` and revocations come from the host's `TrustedState`, never the action.
+//!   - Epoch-based primary revocation: advancing the trusted `min_epoch` invalidates
 //!     all proofs from prior epochs without distributing explicit revocation lists.
 //!     This closes the "stale-but-valid resurrection" gap that cryptographic revocation
 //!     proof checking alone cannot close in distributed/cached deployments.
@@ -16,7 +17,9 @@
 
 use ed25519_dalek::{Signature, VerifyingKey, Verifier};
 use crate::tcb::consent::verify_consent;
-use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof};
+use crate::tcb::call_gate::TrustedState;
+use crate::tcb::consent::ConsentRecord;
+use crate::tcb::types::{CanonicalAction, CapabilityProof, Decision, RevocationProof, DENY_VERSION, PROTOCOL_VERSION, RIGHT_CONSENT_GRANT, SIG_ALG_ED25519};
 use crate::tcb::dag::{content_hash, validate_chain};
 
 /// Verify an action. Stateless — no global state, no side effects.
@@ -24,12 +27,23 @@ use crate::tcb::dag::{content_hash, validate_chain};
 /// # Arguments
 /// - `action`    — canonical, tamper-evident action request from the (untrusted) adapter layer.
 /// - `root_key`  — the trust anchor. Caller is responsible for establishing this securely.
+/// - `trusted`   — the host's min epoch and revocations (v2: never taken from the action).
 /// - `now`       — current Unix seconds. Caller is responsible for clock integrity.
 pub(crate) fn verify(
     action: &CanonicalAction,
     root_key: &VerifyingKey,
+    trusted: &TrustedState,
     now: u64,
 ) -> Decision {
+    // ── Layer 0: protocol version (v2) and signature algorithm (D-27: Ed25519 only in v2). A v1 action, proof or
+    // consent, or one declaring another algorithm (e.g. the reserved v3 hybrid), is refused with a clear reason. ──
+    if action.version != PROTOCOL_VERSION
+        || action.capability_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
+        || action.consent_proofs.iter().any(|c| c.version != PROTOCOL_VERSION || c.sig_alg != SIG_ALG_ED25519)
+    {
+        return Decision::Deny { reason: DENY_VERSION };
+    }
+    let min_epoch = trusted.min_epoch();
     // ── Layer 1: Canonical gate ──────────────────────────────────────────────
     // Reject tampered IR before touching any proof. Constant-time comparison
     // inside verify_binding() prevents oracle attacks on the hash check.
@@ -58,7 +72,7 @@ pub(crate) fn verify(
         }
 
         // Time-based expiry.
-        if cap.expiry < now {
+        if cap.expiry <= now {
             return Decision::Deny { reason: "capability has expired" };
         }
 
@@ -66,14 +80,14 @@ pub(crate) fn verify(
         // Closing the "stale-but-valid resurrection" gap:
         // Even a cryptographically valid, non-expired proof is rejected if it
         // was issued in an epoch prior to what the caller requires.
-        if cap.epoch < action.min_epoch {
+        if cap.epoch < min_epoch {
             return Decision::Deny { reason: "capability epoch predates minimum required epoch" };
         }
 
         // Bug 2 + Bug 5 fix: full chain with signatures + attenuation enforcement.
         // validate_chain receives all_proofs so intermediate delegation nodes can be found.
-        if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, action.min_epoch, now) {
-            return Decision::Deny { reason };
+        if let Err(reason) = validate_chain(cap, &action.capability_proofs, root_key, min_epoch, now) {
+            return Decision::Deny { reason: reason.as_str() };
         }
 
         // Rights sufficiency check.
@@ -92,7 +106,7 @@ pub(crate) fn verify(
     // An invalid signature is silently ignored — attackers cannot forge a
     // revocation of a valid capability, nor can they deny service by injecting
     // garbage revocation proofs (those are simply skipped).
-    if any_cap_revoked(&action.capability_proofs, &action.revocation_proofs, root_key) {
+    if any_cap_revoked(&action.capability_proofs, trusted.revocations(), root_key) {
         return Decision::Deny { reason: "capability has been explicitly revoked" };
     }
 
@@ -108,8 +122,13 @@ pub(crate) fn verify(
             if verify_consent(c, action.actor_id, action.resource_hash, action.required_rights, now).is_err() {
                 return false;
             }
+            // Trust anchor: a self-signed consent proves only that SOME key signed. The grantor must be a principal
+            // the root authorised to grant consent over this resource, and must not be the actor itself.
+            if !consent_grantor_authorised(c, action, root_key, min_epoch, now) {
+                return false;
+            }
             let revoked = c.revocable
-                && action.revocation_proofs.iter().any(|rev| {
+                && trusted.revocations().iter().any(|rev| {
                     rev.target_proof_hash == c.consent_id && verify_revocation_sig(rev, root_key)
                 });
             !revoked
@@ -122,6 +141,28 @@ pub(crate) fn verify(
     Decision::Permit
 }
 
+/// The consent's grantor must (a) differ from the actor and (b) be the subject of a proof in the bundle that chains to the
+/// root key (valid, unexpired, epoch-current), covers the SAME resource, carries `RIGHT_CONSENT_GRANT`, and holds every right
+/// the consent grants (a grantor cannot consent to more than it holds).
+fn consent_grantor_authorised(
+    c: &ConsentRecord,
+    action: &CanonicalAction,
+    root_key: &VerifyingKey,
+    min_epoch: u64,
+    now: u64,
+) -> bool {
+    if c.grantor == action.actor_id {
+        return false;
+    }
+    action.capability_proofs.iter().any(|g| {
+        g.subject_id == c.grantor
+            && g.resource_hash == c.resource_hash
+            && (g.rights & RIGHT_CONSENT_GRANT) != 0
+            && (g.rights & c.rights) == c.rights
+            && validate_chain(g, &action.capability_proofs, root_key, min_epoch, now).is_ok()
+    })
+}
+
 /// RT31-1: revocations match the proof's identity DERIVED from its content, never the stored,
 /// unsigned `proof_hash` (overwriting that field used to evade a revocation).
 fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key: &VerifyingKey) -> bool {
@@ -130,7 +171,10 @@ fn any_cap_revoked(caps: &[CapabilityProof], revs: &[RevocationProof], root_key:
         .any(|r| caps.iter().any(|c| content_hash(c) == r.target_proof_hash))
 }
 
-fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
+pub(crate) fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool {
+    if rev.version != PROTOCOL_VERSION || rev.sig_alg != SIG_ALG_ED25519 {
+        return false;
+    }
     let sig = Signature::from_bytes(&rev.signature);
     root_key.verify(&rev.signing_message(), &sig).is_ok()
 }
@@ -139,6 +183,12 @@ fn verify_revocation_sig(rev: &RevocationProof, root_key: &VerifyingKey) -> bool
 mod tests {
     use super::*;
     use crate::tcb::types::*;
+    use crate::tcb::call_gate::TrustedState;
+
+    /// v2 (D2): the host's trusted state for this module's tests (min epoch 1, no revocations).
+    fn trusted() -> TrustedState {
+        TrustedState::new(1)
+    }
     use ed25519_dalek::{SigningKey, Signer};
     use rand_core::OsRng;
     use sha2::{Digest, Sha256};
@@ -153,6 +203,8 @@ mod tests {
     ) -> CapabilityProof {
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -173,17 +225,15 @@ mod tests {
         resource_hash: Bytes32,
         required_rights: Rights,
         caps: Vec<CapabilityProof>,
-        min_epoch: u64,
     ) -> CanonicalAction {
         let mut a = CanonicalAction {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             actor_id,
             resource_hash,
             required_rights,
             capability_proofs: caps,
-            revocation_proofs: vec![],
             nonce: [0u8; 16],
             timestamp: 1000,
-            min_epoch,
             requires_consent: false,
             consent_proofs: vec![],
             binding_hash: [0u8; 32],
@@ -199,8 +249,8 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap], 1);
-        assert_eq!(verify(&action, &root_vk, 1000), Decision::Permit);
+        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
     }
 
     #[test]
@@ -211,8 +261,8 @@ mod tests {
         let bob = [9u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, alice, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(bob, resource, RIGHT_READ, vec![cap], 1);
-        assert!(matches!(verify(&action, &root_vk, 1000), Decision::Deny { .. }));
+        let action = build_action(bob, resource, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), 1000), Decision::Deny { .. }));
     }
 
     #[test]
@@ -222,8 +272,8 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, 500, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap], 1);
-        assert!(matches!(verify(&action, &root_vk, 1000), Decision::Deny { reason: "capability has expired" }));
+        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), 1000), Decision::Deny { reason: "capability has expired" }));
     }
 
     #[test]
@@ -233,9 +283,9 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action(actor, resource, RIGHT_READ, vec![cap], 5);
+        let action = build_action(actor, resource, RIGHT_READ, vec![cap]);
         assert!(matches!(
-            verify(&action, &root_vk, 1000),
+            verify(&action, &root_vk, &TrustedState::new(5), 1000),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }
         ));
     }
@@ -247,10 +297,10 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap], 1);
+        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap]);
         action.required_rights = RIGHT_WRITE;
         assert!(matches!(
-            verify(&action, &root_vk, 1000),
+            verify(&action, &root_vk, &trusted(), 1000),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -262,7 +312,7 @@ mod tests {
     fn revocation_matches_content_hash_not_stored_proof_hash() {
         let root_sk = SigningKey::generate(&mut OsRng);
         let cap = build_root_proof(&root_sk, [1u8; 32], [2u8; 32], RIGHT_READ, u64::MAX, 1);
-        let mut rev = RevocationProof { target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
+        let mut rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: cap.proof_hash, revoked_at: 999, signature: [0u8; 64] };
         rev.signature = root_sk.sign(&rev.signing_message()).to_bytes();
         let mut relabelled = cap.clone();
         relabelled.proof_hash = [0xEE; 32];
@@ -270,27 +320,30 @@ mod tests {
         assert!(any_cap_revoked(&[cap], std::slice::from_ref(&rev), &vk));
         assert!(any_cap_revoked(&[relabelled.clone()], std::slice::from_ref(&rev), &vk));
         // A revocation naming only the forged label revokes nothing: the label is not an identity.
-        let mut by_label = RevocationProof { target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
+        let mut by_label = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0xEE; 32], revoked_at: 999, signature: [0u8; 64] };
         by_label.signature = root_sk.sign(&by_label.signing_message()).to_bytes();
         assert!(!any_cap_revoked(&[relabelled], &[by_label], &vk));
     }
 
     #[test]
     fn forged_revocation_ignored() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = SigningKey::generate(&mut OsRng);
         let root_vk = root_sk.verifying_key();
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap.clone()], 1);
+        let mut action = build_action(actor, resource, RIGHT_READ, vec![cap.clone()]);
         let fake_rev = RevocationProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: cap.proof_hash,
             revoked_at: 999,
             signature: [0u8; 64],
         };
-        action.revocation_proofs.push(fake_rev);
+        revs.push(fake_rev);
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, 1000), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(1, revs.clone()), 1000), Decision::Permit);
     }
 
     // ── L-2 fix: nonce variation tests ───────────────────────────────────────
@@ -300,18 +353,16 @@ mod tests {
         resource_hash: Bytes32,
         required_rights: Rights,
         caps: Vec<CapabilityProof>,
-        min_epoch: u64,
         nonce: [u8; 16],
     ) -> CanonicalAction {
         let mut a = CanonicalAction {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             actor_id,
             resource_hash,
             required_rights,
             capability_proofs: caps,
-            revocation_proofs: vec![],
             nonce,
             timestamp: 1000,
-            min_epoch,
             requires_consent: false,
             consent_proofs: vec![],
             binding_hash: [0u8; 32],
@@ -327,8 +378,8 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], 1, [0xFF; 16]);
-        assert_eq!(verify(&action, &root_vk, 1000), Decision::Permit);
+        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0xFF; 16]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
     }
 
     #[test]
@@ -340,8 +391,8 @@ mod tests {
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
         let nonce: [u8; 16] = [0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55,
                                 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA];
-        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], 1, nonce);
-        assert_eq!(verify(&action, &root_vk, 1000), Decision::Permit);
+        let action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], nonce);
+        assert_eq!(verify(&action, &root_vk, &trusted(), 1000), Decision::Permit);
     }
 
     #[test]
@@ -351,9 +402,9 @@ mod tests {
         let root_sk = SigningKey::generate(&mut OsRng);
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
 
-        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], 1, [0x01; 16]);
-        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], 1, [0x02; 16]);
-        let a3 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], 1, [0xFF; 16]);
+        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x01; 16]);
+        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x02; 16]);
+        let a3 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0xFF; 16]);
 
         // All three actions differ ONLY in nonce — binding hashes must all differ.
         assert_ne!(a1.binding_hash, a2.binding_hash);
@@ -368,11 +419,11 @@ mod tests {
         let actor = [1u8; 32];
         let resource = [2u8; 32];
         let cap = build_root_proof(&root_sk, actor, resource, RIGHT_READ, u64::MAX, 1);
-        let mut action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], 1, [0x42; 16]);
+        let mut action = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0x42; 16]);
         // Mutate nonce after sealing — binding_hash no longer matches
         action.nonce = [0x99; 16];
         assert!(matches!(
-            verify(&action, &root_vk, 1000),
+            verify(&action, &root_vk, &trusted(), 1000),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -387,11 +438,11 @@ mod tests {
 
         // Two "replays" by an attacker must have different binding_hash even
         // though everything else is identical — preventing exact replay.
-        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], 1, [0x11; 16]);
-        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], 1, [0x22; 16]);
+        let a1 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap.clone()], [0x11; 16]);
+        let a2 = build_action_with_nonce(actor, resource, RIGHT_READ, vec![cap], [0x22; 16]);
         assert_ne!(a1.binding_hash, a2.binding_hash);
         // Both still permit (independent valid actions, not replays of same nonce).
-        assert_eq!(verify(&a1, &root_vk, 1000), Decision::Permit);
-        assert_eq!(verify(&a2, &root_vk, 1000), Decision::Permit);
+        assert_eq!(verify(&a1, &root_vk, &trusted(), 1000), Decision::Permit);
+        assert_eq!(verify(&a2, &root_vk, &trusted(), 1000), Decision::Permit);
     }
 }

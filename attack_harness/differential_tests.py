@@ -82,7 +82,7 @@ def python_verify(
         return Decision(False, "subject mismatch")
     if cap.resource_hash != resource_hash:
         return Decision(False, "resource mismatch")
-    if cap.expiry < now:
+    if cap.expiry <= now:  # D-03: valid iff now < expiry
         return Decision(False, "capability expired")
     if cap.epoch < min_epoch:
         return Decision(False, "stale epoch")
@@ -175,11 +175,11 @@ def test_dt5_exact_expiry_boundary():
 
     Divergence risk: some implementations use < vs <=. Must document and match.
     If expiry == now means 'expired at this instant', deny. Else permit.
-    Our model: expiry < now → deny; expiry == now → permit (still valid).
+    D-03 (stack-wide): valid iff now < expiry, so expiry == now is expired → deny.
     """
     cap = _make_cap(ACTOR, RESOURCE, RIGHT_READ, expiry=NOW)
     d = python_verify(ACTOR, RESOURCE, RIGHT_READ, cap, NOW, MIN_EP)
-    _check("dt5_exact_expiry_boundary", d, True, "expiry==now means still valid")
+    _check("dt5_exact_expiry_boundary", d, False, "expiry==now is expired (D-03, exclusive)")
 
 
 def test_dt6_stale_epoch_deny():

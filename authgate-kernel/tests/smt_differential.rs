@@ -66,6 +66,8 @@ fn build(sample: &Value) -> Vec<CapabilityProof> {
             IssuerRef::Delegated { parent_hash }
         };
         let mut p = CapabilityProof {
+            version: authgate_kernel::tcb::types::PROTOCOL_VERSION,
+            sig_alg: authgate_kernel::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject(idx(node, "subject")),
             resource_hash: [0x10 + u8::try_from(u(node, "resource")).unwrap(); 32],
@@ -118,7 +120,7 @@ fn z3_model_and_validate_chain_agree() {
         println!("  {cat:<10} {agree}/{total} agree");
     }
     for cat in ["accept", "subset", "delegate", "resource", "identity", "signature", "expiry",
-                "epoch", "parent", "depth", "leaf_hash", "truncated"] {
+                "epoch", "parent", "depth", "leaf_hash", "truncated", "narrow"] {
         assert!(per_cat.get(cat).is_some_and(|(t, _)| *t > 0), "no sample for category {cat}");
     }
     assert!(mismatches.is_empty(), "{} verdict mismatches:\n{}", mismatches.len(), mismatches.join("\n"));
