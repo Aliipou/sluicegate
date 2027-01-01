@@ -15,12 +15,18 @@ pub type Bytes64 = [u8; 64];
 pub type Rights = u64;
 pub const RIGHT_READ: Rights           = 1 << 0;
 pub const RIGHT_WRITE: Rights          = 1 << 1;
-pub const RIGHT_DELEGATE: Rights       = 1 << 2;
+// Visible to the Verus proof of tcb::dag (a no-op outside the Verus driver).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const RIGHT_DELEGATE: Rights       = 0b100; // = 1 << 2; a literal so the Aeneas translation is a plain constant
 pub const RIGHT_EXECUTE: Rights        = 1 << 3;
 pub const RIGHT_SPAWN: Rights          = 1 << 4;
 pub const RIGHT_NETWORK: Rights        = 1 << 5;
 pub const RIGHT_MODEL_INVOKE: Rights   = 1 << 6;
 pub const RIGHT_POLICY_MODIFY: Rights  = 1 << 7;
+
+// Verus driver only. Kept below the constants so that their line numbers are those of the unannotated file.
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// Who issued this capability proof node.
 #[derive(Debug, Clone, PartialEq, Eq)]

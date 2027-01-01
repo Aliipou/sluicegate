@@ -80,16 +80,22 @@ jobs:
           # must justify its existence. The hard ceiling forces scope-creep visibility.
           # If this fails, the PR must either: remove LOC, OR justify the increase
           # and update the ceiling here with sign-off.
-          ENGINE=$(wc -l < src/tcb/engine.rs)
-          DAG=$(wc -l < src/tcb/dag.rs)
-          CG=$(wc -l < src/tcb/call_gate.rs)
-          SEQ=$(wc -l < src/tcb/sequence.rs)
-          TYPES=$(wc -l < src/tcb/types.rs)
+          # Counts EXECUTABLE lines only: Verus ghost code (`cfg(verus_keep_ghost)` items, `cfg_attr(verus_keep_ghost, ..)`
+          # contracts, no-op `proof!{..}` hints, ghost-only files such as dag_spec.rs) is not compiled by any cargo build
+          # and is skipped (scripts/tcb_exec_loc.py). The next step proves the skipped spans hold no executable code.
+          LOC="python3 ../scripts/tcb_exec_loc.py --count"
+          ENGINE=$($LOC src/tcb/engine.rs)
+          DAG=$($LOC src/tcb/dag.rs src/tcb/dag_spec.rs)
+          CG=$($LOC src/tcb/call_gate.rs)
+          SEQ=$($LOC src/tcb/sequence.rs)
+          TYPES=$($LOC src/tcb/types.rs)
+          python3 ../scripts/tcb_exec_loc.py src/tcb/engine.rs src/tcb/dag.rs src/tcb/dag_spec.rs src/tcb/call_gate.rs \
+            src/tcb/sequence.rs src/tcb/types.rs
           TOTAL=$((ENGINE + DAG + CG + SEQ + TYPES))
           CEILING=1500
-          echo "TCB v2 LOC breakdown:"
+          echo "TCB v2 LOC breakdown (executable lines):"
           echo "  engine.rs    : $ENGINE"
-          echo "  dag.rs       : $DAG"
+          echo "  dag.rs (+ghost dag_spec.rs): $DAG"
           echo "  call_gate.rs : $CG"
           echo "  sequence.rs  : $SEQ"
           echo "  types.rs     : $TYPES"
@@ -116,6 +122,15 @@ jobs:
             echo "ERROR: call_gate.rs ${CG} > 500 LOC"
             exit 1
           fi
+
+      - name: TCB LOC counter self-test — exec lines cannot be hidden as ghost
+        run: python3 ../scripts/tcb_exec_loc_selftest.py
+
+      - name: TCB ghost exclusion is sound — ghost-stripped crate has the same MIR
+        run: |
+          python3 ../scripts/tcb_exec_loc.py --strip-to "$RUNNER_TEMP/tcb-stripped" src/tcb/engine.rs src/tcb/dag.rs \
+            src/tcb/dag_spec.rs src/tcb/call_gate.rs src/tcb/sequence.rs src/tcb/types.rs
+          bash ../scripts/tcb_ghost_mir_check.sh . "$RUNNER_TEMP/tcb-stripped" "$RUNNER_TEMP/tcb-ghost-mir"
 
       - name: TCB v2 purity — no I/O, network, randomness, or semantic terms
         run: |
