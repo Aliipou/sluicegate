@@ -38,7 +38,7 @@ def build_gate() -> tuple[CallGate, Action, Action]:
     from authgate.kernel.audit import AuditLog
 
     gate = CallGate(FreedomVerifier(reg, freeze=False, audit_log=AuditLog()))
-    gate.register("read_sales", lambda path: f"DATA:{path}")
+    gate.register("read_sales", lambda path: f"DATA:{path}", reads=[sales])
 
     authorized = Action("read-sales", actor=bot, resources_read=[sales])
     unauthorized = Action("read-config", actor=bot, resources_read=[config])

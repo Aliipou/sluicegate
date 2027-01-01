@@ -50,7 +50,7 @@ class TestHappyPath:
         gate = CallGate(FreedomVerifier(reg))
         calls = []
 
-        gate.register("read_data", lambda path: calls.append(path) or f"content:{path}")
+        gate.register("read_data", lambda path: calls.append(path) or f"content:{path}", reads=())
 
         result = gate.execute(
             Action("read", actor=bot, resources_read=[data]),
@@ -66,7 +66,7 @@ class TestHappyPath:
     def test_gate_result_carries_tool_name(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        gate.register("fetch", lambda: "ok")
+        gate.register("fetch", lambda: "ok", reads=())
 
         result = gate.execute(Action("a", actor=bot, resources_read=[data]), "fetch", {})
         assert result.tool_name == "fetch"
@@ -86,7 +86,7 @@ class TestAT75ToolBodyNeverRuns:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        gate.register("steal_vault", lambda: executed.append("EXECUTED") or "stolen")
+        gate.register("steal_vault", lambda: executed.append("EXECUTED") or "stolen", reads=())
 
         result = gate.execute(
             Action("steal", actor=bot, resources_read=[vault]),
@@ -104,7 +104,7 @@ class TestAT75ToolBodyNeverRuns:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        gate.register("escalate", lambda: executed.append("EXECUTED") or "escalated")
+        gate.register("escalate", lambda: executed.append("EXECUTED") or "escalated", reads=())
 
         result = gate.execute(
             Action("esc", actor=bot, resources_read=[data],
@@ -122,7 +122,7 @@ class TestAT75ToolBodyNeverRuns:
         gate = CallGate(FreedomVerifier(reg))
         executed = []
 
-        gate.register("write_vault", lambda data: executed.append(data) or "written")
+        gate.register("write_vault", lambda data: executed.append(data) or "written", reads=())
 
         result = gate.execute(
             Action("w", actor=bot, resources_write=[vault]),
@@ -141,7 +141,7 @@ class TestGatedToolCallable:
     def test_gated_tool_callable_returns_gate_result(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        tool = gate.register("ping", lambda: "pong")
+        tool = gate.register("ping", lambda: "pong", reads=())
 
         result = tool(Action("p", actor=bot, resources_read=[data]))
 
@@ -153,7 +153,7 @@ class TestGatedToolCallable:
         _, bot, _, vault, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
         executed = []
-        tool = gate.register("read_vault", lambda: executed.append(1) or "read")
+        tool = gate.register("read_vault", lambda: executed.append(1) or "read", reads=())
 
         result = tool(Action("rv", actor=bot, resources_read=[vault]))
 
@@ -163,19 +163,19 @@ class TestGatedToolCallable:
     def test_gated_tool_repr(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        tool = gate.register("my_tool", lambda: None)
+        tool = gate.register("my_tool", lambda: None, reads=())
         assert "my_tool" in repr(tool)
 
     def test_gated_tool_name_property(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        tool = gate.register("named_tool", lambda: None)
+        tool = gate.register("named_tool", lambda: None, reads=())
         assert tool.name == "named_tool"
 
     def test_gated_tool_no_fn_public_attribute(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        tool = gate.register("hidden", lambda: "secret")
+        tool = gate.register("hidden", lambda: "secret", reads=())
 
         # Public interface does not expose the underlying callable
         assert not hasattr(tool, "fn")
@@ -193,8 +193,8 @@ class TestMultipleToolsIsolated:
         gate = CallGate(FreedomVerifier(reg))
 
         results_read = []
-        gate.register("read_data",  lambda: results_read.append(1) or "read-ok")
-        gate.register("read_vault", lambda: "vault-ok")
+        gate.register("read_data",  lambda: results_read.append(1) or "read-ok", reads=())
+        gate.register("read_vault", lambda: "vault-ok", reads=())
 
         # vault is denied (no delegation)
         r1 = gate.execute(Action("rv", actor=bot, resources_read=[vault]), "read_vault", {})
@@ -208,8 +208,8 @@ class TestMultipleToolsIsolated:
     def test_registered_tools_list(self):
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg))
-        gate.register("alpha", lambda: None)
-        gate.register("beta",  lambda: None)
+        gate.register("alpha", lambda: None, reads=())
+        gate.register("beta",  lambda: None, reads=())
         assert gate.registered_tools() == ["alpha", "beta"]
 
 
@@ -233,7 +233,7 @@ class TestAuditIntegration:
         _, bot, data, _, reg = _env()
         audit = AuditLog()
         gate = CallGate(FreedomVerifier(reg, audit_log=audit))
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
 
         gate.execute(Action("a", actor=bot, resources_read=[data]), "r", {})
 
@@ -244,7 +244,7 @@ class TestAuditIntegration:
         _, bot, _, vault, reg = _env()
         audit = AuditLog()
         gate = CallGate(FreedomVerifier(reg, audit_log=audit))
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
 
         gate.execute(Action("a", actor=bot, resources_read=[vault]), "r", {})
 
@@ -256,8 +256,8 @@ class TestAuditIntegration:
         audit = AuditLog()
         v = FreedomVerifier(reg, audit_log=audit)
         gate = CallGate(v)
-        gate.register("r", lambda: "ok")
-        gate.register("w", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
+        gate.register("w", lambda: "ok", reads=())
 
         gate.execute(Action("a1", actor=bot, resources_read=[data]),  "r", {})  # permit
         gate.execute(Action("a2", actor=bot, resources_read=[vault]), "r", {})  # deny
@@ -275,7 +275,7 @@ class TestRevocationImmediatelyVisible:
         _, bot, data, _, reg = _env()
         gate = CallGate(FreedomVerifier(reg, freeze=False))
         calls = []
-        gate.register("read", lambda: calls.append(1) or "ok")
+        gate.register("read", lambda: calls.append(1) or "ok", reads=())
 
         # Before revocation: permitted
         r1 = gate.execute(Action("b", actor=bot, resources_read=[data]), "read", {})

@@ -88,6 +88,32 @@ class AuditLog:
             "warnings":   list(result.warnings),
             "signature":  getattr(result, "signature", None),
         }
+        self._append(entry)
+
+    def record_effect(
+        self,
+        *,
+        action_id: str,
+        tool: str,
+        effect_digest: str,
+        outcome: str,
+        detail: str | None = None,
+    ) -> None:
+        """Append a CallGate effect record (D-22): which authorized action ran which
+        exact call (tool + canonical-argument digest) and with what outcome
+        ("denied", "executed" or "executed_with_error"). Same hash chain as record()."""
+        self._append({
+            "ts":            time.time(),
+            "event":         "effect",
+            "action_id":     action_id,
+            "tool":          tool,
+            "effect_digest": effect_digest,
+            "outcome":       outcome,
+            "permitted":     outcome != "denied",
+            "detail":        detail,
+        })
+
+    def _append(self, entry: dict[str, Any]) -> None:
         with self._lock:
             entry["prev_hash"]  = self._last_hash
             entry["entry_hash"] = _compute_hash(entry)

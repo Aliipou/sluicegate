@@ -136,7 +136,7 @@ class TestSecurity05_SovereigntyFlags:
         _, bot, data, _, _, v = _env()
         executed = []
         gate = CallGate(v._verifier if hasattr(v, '_verifier') else FreedomVerifier(OwnershipRegistry()))
-        gate.register("op", lambda: executed.append(1))
+        gate.register("op", lambda: executed.append(1), reads=())
         action = Action("op", actor=bot, **{flag: True})  # type: ignore[arg-type]
         r = v.verify(action)
         assert not r.permitted
@@ -361,8 +361,8 @@ class TestSystems25_CallGateRegistration:
     def test_registered_tools_list(self):
         _, bot, data, _, _, v = _env()
         gate = CallGate(v)
-        gate.register("alpha", lambda: "a")
-        gate.register("beta",  lambda: "b")
+        gate.register("alpha", lambda: "a", reads=())
+        gate.register("beta",  lambda: "b", reads=())
         assert "alpha" in gate.registered_tools()
         assert "beta"  in gate.registered_tools()
 
@@ -681,7 +681,7 @@ class TestAPI53_CallGateResult:
     def test_gate_result_has_expected_fields(self):
         _, bot, data, _, _, v = _env()
         gate = CallGate(v)
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]), "r", {})
         assert hasattr(result, "permitted")
         assert hasattr(result, "output")
@@ -693,7 +693,7 @@ class TestAPI54_DeniedReasonNotNone:
     def test_denied_reason_always_set_on_denial(self):
         _, bot, _, vault, _, v = _env()
         gate = CallGate(v)
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[vault]), "r", {})
         assert not result.permitted
         assert result.denied_reason is not None
@@ -743,7 +743,7 @@ class TestAPI60_CallGateChain:
         audit = AuditLog()
         v2 = FreedomVerifier(v.registry, audit_log=audit)
         gate = CallGate(v2)
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
         gate.execute(Action("r1", actor=bot, resources_read=[data]), "r", {})
         gate.execute(Action("r2", actor=bot, resources_read=[vault]), "r", {})
         assert len(audit) == 2
@@ -1085,7 +1085,7 @@ class TestSRE85_GateResultOutputType:
         _, bot, data, _, _, v = _env()
         gate = CallGate(v)
         for output_val in [42, "string", [1, 2], {"k": "v"}, None]:
-            gate.register(f"t_{id(output_val)}", lambda v=output_val: v)
+            gate.register(f"t_{id(output_val)}", lambda v=output_val: v, reads=())
             r = gate.execute(Action("r", actor=bot, resources_read=[data]),
                              f"t_{id(output_val)}", {})
             assert r.permitted
@@ -1126,7 +1126,7 @@ class TestSRE88_CallGateAuditIntegration:
         audit = AuditLog()
         v2 = FreedomVerifier(v.registry, audit_log=audit)
         gate = CallGate(v2)
-        gate.register("r", lambda: "ok")
+        gate.register("r", lambda: "ok", reads=())
         gate.execute(Action("steal", actor=bot, resources_read=[vault]), "r", {})
         assert len(audit) == 1
         assert audit.entries()[0]["permitted"] is False
@@ -1284,7 +1284,7 @@ class TestDomain100_FullStack:
         assert cap is not None
 
         # 2. Execute via CallGate
-        gate.register("read", lambda path="": f"data:{path}")
+        gate.register("read", lambda path="": f"data:{path}", reads=())
         result = gate.execute(Action("r", actor=bot, resources_read=[data]), "read", {"path": "/x"})
         assert result.permitted
 

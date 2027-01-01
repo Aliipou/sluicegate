@@ -80,9 +80,10 @@ def run(verbose: bool = False) -> int:
     verifier = FreedomVerifier(reg, freeze=False, audit_log=audit)
     gate = CallGate(verifier)
 
-    gate.register("read_sales",   _read_sales)
-    gate.register("write_report", _write_report)
-    gate.register("read_config",  _read_config)
+    # D-22: each tool declares the resources its calls touch.
+    gate.register("read_sales",   _read_sales,   reads=[sales])
+    gate.register("write_report", _write_report, writes=[reports])
+    gate.register("read_config",  _read_config,  reads=[config])
 
     _sep = "=" * 62
 

@@ -58,15 +58,17 @@ class _StubABI:
 
 
 def test_gate_result_predicates():
-    ok = GateResult(permitted=True, output=1, tool_name="t")
-    assert ok.is_executed() is True and ok.is_denied() is False
+    ok = GateResult(permitted=True, output=1, tool_name="t", executed=True)
+    assert ok.is_executed() is True and ok.is_denied() is False and ok.succeeded() is True
+    failed = GateResult(permitted=True, tool_name="t", executed=True, error="E: x")
+    assert failed.is_executed() is True and failed.succeeded() is False
     denied = GateResult(permitted=False, denied_reason="x", tool_name="t")
     assert denied.is_denied() is True and denied.is_executed() is False
 
 
 def test_callgate_permit_executes_tool():
     gate = CallGate(_StubVerifier(True))
-    tool = gate.register("echo", lambda value: value)
+    tool = gate.register("echo", lambda value: value, reads=())
     # both call forms
     r1 = gate.execute(_dummy_action(), "echo", {"value": 7})
     assert r1.permitted and r1.output == 7
@@ -78,7 +80,7 @@ def test_callgate_permit_executes_tool():
 
 def test_callgate_denied_by_verifier():
     gate = CallGate(_StubVerifier(False, ["FORBIDDEN (x)"]))
-    gate.register("t", lambda: 1)
+    gate.register("t", lambda: 1, reads=())
     r = gate.execute(_dummy_action(), "t")
     assert r.permitted is False
     assert "capability gate denied" in r.denied_reason
@@ -86,14 +88,14 @@ def test_callgate_denied_by_verifier():
 
 def test_callgate_denied_with_no_violations_message():
     gate = CallGate(_StubVerifier(False, []))
-    gate.register("t", lambda: 1)
+    gate.register("t", lambda: 1, reads=())
     r = gate.execute(_dummy_action(), "t")
     assert "denied" in r.denied_reason
 
 
 def test_callgate_abi_rejects():
     gate = CallGate(_StubVerifier(True), abi_registry=_StubABI(valid=False, reason="missing right"))
-    gate.register("t", lambda: 1)
+    gate.register("t", lambda: 1, reads=())
     r = gate.execute(_dummy_action(), "t")
     assert r.permitted is False
     assert "ABI validation failed" in r.denied_reason
@@ -102,7 +104,7 @@ def test_callgate_abi_rejects():
 def test_callgate_abi_pass_extracts_rights():
     abi = _StubABI(valid=True)
     gate = CallGate(_StubVerifier(True), abi_registry=abi)
-    gate.register("t", lambda **k: "done")
+    gate.register("t", lambda **k: "done", reads=())
     action = Action(
         "a1", _machine(),
         resources_read=[_res("net", ResourceType.NETWORK_ENDPOINT)],
@@ -124,16 +126,16 @@ def test_callgate_unregistered_tool_raises_keyerror():
         assert "ghost" in str(e)
 
 
-def test_callgate_tool_exception_becomes_denied():
+def test_callgate_tool_exception_is_executed_with_error():
     gate = CallGate(_StubVerifier(True))
 
     def boom():
         raise RuntimeError("kaboom")
 
-    gate.register("boom", boom)
+    gate.register("boom", boom, reads=())
     r = gate.execute(_dummy_action(), "boom")
-    assert r.permitted is False
-    assert "tool execution error" in r.denied_reason
+    assert r.permitted is True and r.executed is True
+    assert r.error == "RuntimeError: kaboom" and r.denied_reason is None
 
 
 def _dummy_action():

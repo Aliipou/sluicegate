@@ -326,7 +326,7 @@ class SeccompCallGate:
 
     Usage:
       gate = SeccompCallGate(verifier)
-      gate.register("read_file", read_file_fn)
+      gate.register("read_file", read_file_fn, reads=[data])
       result = gate.execute(action, "read_file", {"path": "/data/x.csv"})
     """
 
@@ -338,9 +338,10 @@ class SeccompCallGate:
         self._executor = executor or SeccompExecutor.auto()
         self._GateResult = GateResult
 
-    def register(self, name: str, fn: Callable[..., Any]) -> None:
-        """Register a tool. The fn is stored for subprocess dispatch."""
-        self._gate.register(name, fn)
+    def register(self, name: str, fn: Callable[..., Any], **scope: Any) -> None:
+        """Register a tool with its effect scope (reads=/writes=/resources=, D-22).
+        The fn is stored for subprocess dispatch."""
+        self._gate.register(name, fn, **scope)
         # Also keep a direct reference for subprocess dispatch
         if not hasattr(self, "_fn_registry"):
             self._fn_registry: dict[str, Callable] = {}
@@ -352,40 +353,37 @@ class SeccompCallGate:
         Execute with full enforcement: capability gate + OS isolation.
 
         Steps:
-          1. verify(action) — capability gate
-          2. If permitted: run tool in subprocess/seccomp
+          1. CallGate.authorize — verify(action), bind tool + canonical arguments
+             to the authorized action, ABI validation
+          2. If authorized: run the tool on exactly the canonical arguments in a
+             subprocess/seccomp sandbox
         """
         from authgate.kernel.call_gate import GateResult
 
-        args = arguments or {}
+        denial, canonical_args, digest = self._gate.authorize(action, tool_name, arguments)
+        if denial is not None:
+            return denial
 
-        # Step 1: capability gate (always first)
-        verify_result = self._gate._verifier.verify(action)
-        if not verify_result.permitted:
-            reason = "; ".join(verify_result.violations) if verify_result.violations else "denied"
-            return GateResult(
-                permitted=False,
-                denied_reason=f"capability gate denied: {reason}",
-                tool_name=tool_name,
-            )
-
-        # Step 2: OS-level execution
         fn = getattr(self, "_fn_registry", {}).get(tool_name)
         if fn is None:
             raise KeyError(f"SeccompCallGate: tool '{tool_name}' not registered")
 
-        exec_result = self._executor.run(fn, args)
+        action_id = str(getattr(action, "action_id", ""))
+        exec_result = self._executor.run(fn, canonical_args)
         if not exec_result.success:
-            return GateResult(
-                permitted=False,
-                denied_reason=f"execution error: {exec_result.error}",
-                tool_name=tool_name,
-            )
+            # The sandboxed body started: report executed-with-error, never a denial.
+            error = f"execution error: {exec_result.error}"
+            self._gate._record(action_id, tool_name, digest, "executed_with_error", error)
+            return GateResult(permitted=True, executed=True, error=error,
+                              tool_name=tool_name, effect_digest=digest)
 
+        self._gate._record(action_id, tool_name, digest, "executed", None)
         return GateResult(
             permitted=True,
             output=exec_result.output,
+            executed=True,
             tool_name=tool_name,
+            effect_digest=digest,
         )
 
     @property
