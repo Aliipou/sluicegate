@@ -16,6 +16,12 @@ mod tcb_tests {
     use crate::tcb::engine::verify;
     use crate::sequence::SequenceContext;
     use crate::tcb::types::*;
+    use crate::tcb::call_gate::TrustedState;
+
+    /// v2 (D2): the host's trusted state for this module's tests (min epoch MIN_EPOCH, no revocations).
+    fn trusted() -> TrustedState {
+        TrustedState::new(MIN_EPOCH)
+    }
     use ed25519_dalek::{SigningKey, Signer};
     use rand_core::OsRng;
     use sha2::{Digest, Sha256};
@@ -36,6 +42,8 @@ mod tcb_tests {
     ) -> CapabilityProof {
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -62,6 +70,8 @@ mod tcb_tests {
     ) -> CapabilityProof {
         let issuer_pubkey = delegator_sk.verifying_key().to_bytes();
         let mut p = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: subject,
             resource_hash: resource,
@@ -82,17 +92,15 @@ mod tcb_tests {
         resource_hash: [u8; 32],
         required_rights: Rights,
         caps: Vec<CapabilityProof>,
-        min_epoch: u64,
     ) -> CanonicalAction {
         let mut a = CanonicalAction {
+            version: crate::tcb::types::PROTOCOL_VERSION,
             actor_id,
             resource_hash,
             required_rights,
             capability_proofs: caps,
-            revocation_proofs: vec![],
             nonce: [7u8; 16],
             timestamp: 1000,
-            min_epoch,
             requires_consent: false,
             consent_proofs: vec![],
             binding_hash: [0u8; 32],
@@ -106,6 +114,8 @@ mod tcb_tests {
         target_hash: [u8; 32],
     ) -> RevocationProof {
         let mut rev = RevocationProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: target_hash,
             revoked_at: 900,
             signature: [0u8; 64],
@@ -135,8 +145,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -144,8 +154,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_WRITE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -153,8 +163,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -163,18 +173,19 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
-    fn happy_expiry_at_exact_now_permit() {
-        // expiry == now is valid (not expired): condition is expiry < now
+    fn edge_expiry_at_exact_now_is_expired() {
+        // D-03: valid iff now < expiry (exclusive); one tick earlier it is valid.
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, NOW, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW - 1), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability has expired" });
     }
 
     #[test]
@@ -182,8 +193,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, MIN_EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -191,8 +202,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, 0);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], 0);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &TrustedState::new(0), NOW), Decision::Permit);
     }
 
     // ── Canonical gate (Layer 1) ─────────────────────────────────────────────
@@ -202,9 +213,9 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.required_rights = RIGHT_WRITE; // tamper after sealing
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
     }
 
     #[test]
@@ -212,9 +223,9 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.actor_id = OTHER;
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
     }
 
     #[test]
@@ -222,27 +233,28 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.resource_hash = OTHER;
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
     }
 
     #[test]
-    fn deny_tampered_min_epoch() {
+    fn deny_tampered_version() {
+        // v2 (D2): replaces deny_tampered_min_epoch (the action has no min_epoch field any more).
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        action.min_epoch = 1; // attacker tries to lower min_epoch after sealing
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "canonical binding hash mismatch" }));
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        action.version = 1;
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: DENY_VERSION }));
     }
 
     #[test]
     fn deny_empty_capability_proofs() {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "no capability proofs provided" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "no capability proofs provided" }));
     }
 
     // ── Subject binding (Bug 3) ──────────────────────────────────────────────
@@ -253,8 +265,8 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         // Proof issued to OTHER, but action is by ACTOR
         let cap = make_root_proof(&root_sk, OTHER, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability not issued to this actor" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability not issued to this actor" }));
     }
 
     #[test]
@@ -262,8 +274,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, [0x01; 32], RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action([0x00; 32], RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability not issued to this actor" }));
+        let action = make_action([0x00; 32], RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability not issued to this actor" }));
     }
 
     // ── Resource binding (Bug 4) ─────────────────────────────────────────────
@@ -273,8 +285,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, OTHER, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability resource mismatch" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability resource mismatch" }));
     }
 
     // ── Expiry ───────────────────────────────────────────────────────────────
@@ -284,8 +296,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, NOW - 1, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability has expired" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability has expired" }));
     }
 
     #[test]
@@ -293,8 +305,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, 0, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability has expired" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability has expired" }));
     }
 
     // ── Epoch gate (primary revocation) ─────────────────────────────────────
@@ -304,9 +316,9 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, MIN_EPOCH - 1);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }
         ));
     }
@@ -316,9 +328,9 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, 0);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], 1);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &TrustedState::new(1), NOW),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }
         ));
     }
@@ -332,8 +344,8 @@ mod tcb_tests {
         let wrong_vk = wrong_sk.verifying_key();
         // Proof is signed by root_sk but we verify with wrong_vk
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &wrong_vk, NOW), Decision::Deny { .. }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &wrong_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -342,8 +354,8 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let mut cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         cap.signature = [0u8; 64]; // corrupt the signature
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { .. }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // ── Attenuation (Bug 5) ──────────────────────────────────────────────────
@@ -358,8 +370,8 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // delegator_sk issues to ACTOR but claims READ|WRITE — attenuation violation.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child.clone()], MIN_EPOCH);
-        let result = verify(&action, &root_vk, NOW);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child.clone()]);
+        let result = verify(&action, &root_vk, &trusted(), NOW);
         assert!(matches!(result, Decision::Deny { reason: "attenuation violation: child rights exceed parent" }));
     }
 
@@ -373,52 +385,57 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // delegator_sk issues READ (subset) to ACTOR — valid.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── Revocation ───────────────────────────────────────────────────────────
 
     #[test]
     fn deny_valid_revocation() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let cap_hash = cap.proof_hash;
         let rev = make_valid_revocation(&root_sk, cap_hash);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        action.revocation_proofs.push(rev);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        revs.push(rev);
         action.binding_hash = action.compute_hash();
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability has been explicitly revoked" }));
+        assert!(matches!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Deny { reason: "capability has been explicitly revoked" }));
     }
 
     #[test]
     fn permit_forged_revocation_ignored() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let fake_rev = RevocationProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             target_proof_hash: cap.proof_hash,
             revoked_at: 999,
             signature: [0u8; 64], // invalid
         };
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        action.revocation_proofs.push(fake_rev);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        revs.push(fake_rev);
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Permit);
     }
 
     #[test]
     fn permit_revocation_for_different_proof_ignored() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // Valid revocation but targeting a different proof hash
         let rev = make_valid_revocation(&root_sk, [0xFF; 32]);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        action.revocation_proofs.push(rev);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        revs.push(rev);
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Permit);
     }
 
     // ── Rights sufficiency ───────────────────────────────────────────────────
@@ -428,8 +445,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     #[test]
@@ -437,8 +454,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, 0, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     // ── Composition (SequenceContext) ────────────────────────────────────────
@@ -494,6 +511,8 @@ mod tcb_tests {
         let delegator_sk = random_key();
         let fake_parent_hash = [0xDE; 32];
         let mut child = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -507,9 +526,9 @@ mod tcb_tests {
         child.signature = delegator_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
         // Bundle has no parent matching fake_parent_hash
-        let result = validate_chain(&child, &[child.clone()], &root_vk, EPOCH, NOW);
+        let result = validate_chain(&child, &vec![child.clone()], &root_vk, EPOCH, NOW);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("parent proof not found"));
+        assert!(result.unwrap_err().as_str().contains("parent proof not found"));
     }
 
     #[test]
@@ -536,7 +555,7 @@ mod tcb_tests {
 
         let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH, NOW);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("depth limit"));
+        assert!(result.unwrap_err().as_str().contains("depth limit"));
     }
 
     #[test]
@@ -568,10 +587,10 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.nonce = [0xFE; 16]; // tamper after sealing
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -582,10 +601,10 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.timestamp = 1; // tamper after sealing
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -601,8 +620,8 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // delegator_sk issues READ to ACTOR.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // AT-2.4: leaf in chain has stale epoch → engine denies before validate_chain
@@ -613,9 +632,9 @@ mod tcb_tests {
         let delegator_sk = random_key();
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, 1); // stale leaf
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }
         ));
     }
@@ -629,8 +648,8 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let mut child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         child.signature[0] ^= 0x01; // corrupt one bit — ed25519 verify will fail
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { .. }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // AT-3.1: stale intermediate node epoch rejected (formerly a known gap, now fixed).
@@ -645,9 +664,9 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, 0);
         // Leaf at current epoch — but the chain link is stale.
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "delegation chain node epoch predates minimum required epoch" }
         ));
     }
@@ -661,9 +680,9 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let cap_fresh = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let cap_stale = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, 1); // same rights, stale epoch
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_fresh, cap_stale], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_fresh, cap_stale]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "capability epoch predates minimum required epoch" }
         ));
     }
@@ -674,13 +693,13 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
-        let mut action_b = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
+        let mut action_b = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action_b.nonce = [0xFF; 16];
         action_b.binding_hash = action_b.compute_hash();
         assert_ne!(action_a.binding_hash, action_b.binding_hash);
-        assert_eq!(verify(&action_a, &root_vk, NOW), Decision::Permit);
-        assert_eq!(verify(&action_b, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action_a, &root_vk, &trusted(), NOW), Decision::Permit);
+        assert_eq!(verify(&action_b, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // AT-4.2: Read → Execute → Write exfiltration chain detected at session boundary
@@ -718,9 +737,9 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, [0xAA; 32], RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // Attacker forges a child using their own key.
         let fake_child = make_delegated_proof(&attacker_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, fake_child], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, fake_child]);
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "issuer pubkey does not correspond to parent subject identity" }
         ));
     }
@@ -731,8 +750,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, OTHER, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability resource mismatch" }));
+        let action = make_action(ACTOR, OTHER, RIGHT_READ, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability resource mismatch" }));
     }
 
     // AT-6.5: nonce all-zeros is valid (no special-case of zero values)
@@ -741,10 +760,10 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.nonce = [0u8; 16];
         action.binding_hash = action.compute_hash();
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // AT-6.5: two different nonces always produce distinct binding hashes
@@ -752,8 +771,8 @@ mod tcb_tests {
     fn distinct_nonces_produce_distinct_binding_hashes() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
-        let mut action_b = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
+        let mut action_b = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action_b.nonce = [0u8; 16]; // action_a uses [7;16] (from make_action)
         action_b.binding_hash = action_b.compute_hash();
         assert_ne!(action_a.binding_hash, action_b.binding_hash);
@@ -767,8 +786,8 @@ mod tcb_tests {
         let all = RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE | RIGHT_EXECUTE
                 | RIGHT_SPAWN | RIGHT_NETWORK | RIGHT_MODEL_INVOKE | RIGHT_POLICY_MODIFY;
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, all, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, all, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, all, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // Rights exact-complement: cap has all bits except the required one
@@ -780,8 +799,8 @@ mod tcb_tests {
         let all_but_network = RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE | RIGHT_EXECUTE
                             | RIGHT_SPAWN | RIGHT_MODEL_INVOKE | RIGHT_POLICY_MODIFY;
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, all_but_network, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     // Second actor cap in bundle fails rights → whole request denied
@@ -791,8 +810,8 @@ mod tcb_tests {
         let root_vk = root_sk.verifying_key();
         let cap_valid = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let cap_no_rights = make_root_proof(&root_sk, ACTOR, RESOURCE, 0, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_valid, cap_no_rights], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_valid, cap_no_rights]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     // expiry u64::MAX is valid
@@ -801,8 +820,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, u64::MAX, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // Rights: RIGHT_READ and RIGHT_WRITE are distinct bits (no overlap)
@@ -878,7 +897,7 @@ mod tcb_tests {
     fn verify_binding_false_when_hash_zeroed() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.binding_hash = [0u8; 32]; // corrupt the hash
         assert!(!action.verify_binding());
     }
@@ -887,7 +906,7 @@ mod tcb_tests {
     fn verify_binding_true_for_freshly_computed_action() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         assert!(action.verify_binding());
     }
 
@@ -897,17 +916,18 @@ mod tcb_tests {
 
     #[test]
     fn deny_revocation_of_one_cap_in_multi_cap_bundle() {
+        let mut revs: Vec<RevocationProof> = Vec::new();
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap_a = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let cap_b = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         // Revoke cap_a only — cap_b is fine, but revocation check is bundle-level
         let rev = make_valid_revocation(&root_sk, cap_a.proof_hash);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a, cap_b], MIN_EPOCH);
-        action.revocation_proofs.push(rev);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a, cap_b]);
+        revs.push(rev);
         action.binding_hash = action.compute_hash();
         // Both caps pass L2; L3 finds cap_a in revocation list → Deny
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability has been explicitly revoked" }));
+        assert!(matches!(verify(&action, &root_vk, &TrustedState::with_revocations_unchecked(MIN_EPOCH, revs.clone()), NOW), Decision::Deny { reason: "capability has been explicitly revoked" }));
     }
 
     // ── Bundle contains chain node for delegator — L2 filters it, actor cap permits ──
@@ -924,8 +944,8 @@ mod tcb_tests {
         let parent = make_root_proof(&root_sk, subject_id_of(&delegator_sk), RESOURCE, RIGHT_READ | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // Child: subject is ACTOR — processed by L2
         let child = make_delegated_proof(&delegator_sk, &parent, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![parent, child]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── Timestamp field committed by binding_hash (AT-1.4 variant) ───────────
@@ -935,10 +955,10 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let mut action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         action.timestamp = NOW + 1; // tamper after sealing
         assert!(matches!(
-            verify(&action, &root_vk, NOW),
+            verify(&action, &root_vk, &trusted(), NOW),
             Decision::Deny { reason: "canonical binding hash mismatch" }
         ));
     }
@@ -950,8 +970,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_DELEGATE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_EXECUTE, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { reason: "capability does not grant required rights" }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_EXECUTE, vec![cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { reason: "capability does not grant required rights" }));
     }
 
     // ── Delegation chain: three levels (root → A → B → actor) ───────────────
@@ -968,8 +988,8 @@ mod tcb_tests {
         let a_cap = make_delegated_proof(&a_sk, &root_cap, subject_id_of(&b_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE | RIGHT_DELEGATE, EXPIRY, EPOCH);
         // B grants READ to ACTOR
         let b_cap = make_delegated_proof(&b_sk, &a_cap, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![root_cap, a_cap, b_cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![root_cap, a_cap, b_cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── Delegation chain: three levels, attenuation violation at middle ───────
@@ -985,8 +1005,8 @@ mod tcb_tests {
         // A tries to grant READ|WRITE to B — attenuation violation
         let a_cap = make_delegated_proof(&a_sk, &root_cap, subject_id_of(&b_sk), RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
         let b_cap = make_delegated_proof(&b_sk, &a_cap, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![root_cap, a_cap, b_cap], MIN_EPOCH);
-        assert!(matches!(verify(&action, &root_vk, NOW), Decision::Deny { .. }));
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![root_cap, a_cap, b_cap]);
+        assert!(matches!(verify(&action, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     // ────────────────────────────────────────────────────────────────────────
@@ -1028,11 +1048,11 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_SPAWN, EXPIRY, EPOCH);
-        let action_ok = make_action(ACTOR, RESOURCE, RIGHT_SPAWN, vec![cap.clone()], MIN_EPOCH);
-        assert_eq!(verify(&action_ok, &root_vk, NOW), Decision::Permit);
+        let action_ok = make_action(ACTOR, RESOURCE, RIGHT_SPAWN, vec![cap.clone()]);
+        assert_eq!(verify(&action_ok, &root_vk, &trusted(), NOW), Decision::Permit);
         // Missing the right → deny
-        let action_bad = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action_bad, &root_vk, NOW), Decision::Deny { .. }));
+        let action_bad = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap]);
+        assert!(matches!(verify(&action_bad, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -1040,10 +1060,10 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_NETWORK, EXPIRY, EPOCH);
-        let action_ok = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap.clone()], MIN_EPOCH);
-        assert_eq!(verify(&action_ok, &root_vk, NOW), Decision::Permit);
-        let action_bad = make_action(ACTOR, RESOURCE, RIGHT_EXECUTE, vec![cap], MIN_EPOCH);
-        assert!(matches!(verify(&action_bad, &root_vk, NOW), Decision::Deny { .. }));
+        let action_ok = make_action(ACTOR, RESOURCE, RIGHT_NETWORK, vec![cap.clone()]);
+        assert_eq!(verify(&action_ok, &root_vk, &trusted(), NOW), Decision::Permit);
+        let action_bad = make_action(ACTOR, RESOURCE, RIGHT_EXECUTE, vec![cap]);
+        assert!(matches!(verify(&action_bad, &root_vk, &trusted(), NOW), Decision::Deny { .. }));
     }
 
     #[test]
@@ -1051,8 +1071,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_MODEL_INVOKE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_MODEL_INVOKE, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_MODEL_INVOKE, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -1060,8 +1080,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_POLICY_MODIFY, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_POLICY_MODIFY, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_POLICY_MODIFY, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     #[test]
@@ -1069,8 +1089,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let root_vk = root_sk.verifying_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_DELEGATE, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_DELEGATE, vec![cap], MIN_EPOCH);
-        assert_eq!(verify(&action, &root_vk, NOW), Decision::Permit);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_DELEGATE, vec![cap]);
+        assert_eq!(verify(&action, &root_vk, &trusted(), NOW), Decision::Permit);
     }
 
     // ── CapabilityProof::signing_message() field order stability ─────────────
@@ -1123,6 +1143,8 @@ mod tcb_tests {
         // Build the root proof directly (IssuerRef::Root → push 0x00)
         let issuer_pubkey = root_sk.verifying_key().to_bytes();
         let cap_root = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             proof_hash: [0u8; 32],
             subject_id: ACTOR,
             resource_hash: RESOURCE,
@@ -1134,6 +1156,8 @@ mod tcb_tests {
             issuer_pubkey,
         };
         let cap_delegated = CapabilityProof {
+            version: crate::tcb::types::PROTOCOL_VERSION,
+            sig_alg: crate::tcb::types::SIG_ALG_ED25519,
             issuer: IssuerRef::Delegated { parent_hash: [0xAB; 32] },
             ..cap_root.clone()
         };
@@ -1146,9 +1170,15 @@ mod tcb_tests {
     fn types_cap_canonical_bytes_length_is_fixed() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        // Root: 32+32+32+8+8+8+64+32 = 216 bytes
-        // (proof_hash + subject + resource + rights + expiry + epoch + sig + pubkey)
-        assert_eq!(cap.to_canonical_bytes().len(), 216);
+        // v2 root: 1+16+1 + 32+32+32+8+8+8 + 1 + 64+32 = 235 bytes
+        // (version + domain tag + sig_alg (D-27) + proof_hash + subject + resource + rights
+        //  + expiry + epoch + issuer tag 0x00 + sig + pubkey); a delegated cap adds the
+        //  32-byte parent hash.
+        let bytes = cap.to_canonical_bytes();
+        assert_eq!(bytes.len(), 235);
+        assert_eq!(bytes[0], crate::tcb::types::PROTOCOL_VERSION);
+        assert_eq!(&bytes[1..17], crate::tcb::types::TAG_CAP_HASH);
+        assert_eq!(bytes[17], crate::tcb::types::SIG_ALG_ED25519, "D-27: sig_alg follows the tag");
     }
 
     #[test]
@@ -1164,18 +1194,23 @@ mod tcb_tests {
 
     #[test]
     fn types_revocation_signing_message_contains_target_and_timestamp() {
-        let rev_a = RevocationProof { target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
-        let rev_b = RevocationProof { target_proof_hash: [0x02; 32], revoked_at: 100, signature: [0u8; 64] };
+        let rev_a = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
+        let rev_b = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x02; 32], revoked_at: 100, signature: [0u8; 64] };
         assert_ne!(rev_a.signing_message(), rev_b.signing_message(), "different targets → different message");
-        let rev_c = RevocationProof { target_proof_hash: [0x01; 32], revoked_at: 200, signature: [0u8; 64] };
+        let rev_c = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 200, signature: [0u8; 64] };
         assert_ne!(rev_a.signing_message(), rev_c.signing_message(), "different revoked_at → different message");
     }
 
     #[test]
     fn types_revocation_canonical_bytes_length_is_fixed() {
-        let rev = RevocationProof { target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
-        // 32 (target) + 8 (revoked_at) + 64 (sig) = 104 bytes
-        assert_eq!(rev.to_canonical_bytes().len(), 104);
+        let rev = RevocationProof { version: crate::tcb::types::PROTOCOL_VERSION, sig_alg: crate::tcb::types::SIG_ALG_ED25519, target_proof_hash: [0x01; 32], revoked_at: 100, signature: [0u8; 64] };
+        // v2: 1 (version) + 16 (domain tag) + 1 (sig_alg, D-27) + 32 (target) + 8 (revoked_at)
+        //     + 64 (sig) = 122 bytes
+        let bytes = rev.to_canonical_bytes();
+        assert_eq!(bytes.len(), 122);
+        assert_eq!(bytes[0], crate::tcb::types::PROTOCOL_VERSION);
+        assert_eq!(&bytes[1..17], crate::tcb::types::TAG_REV_HASH);
+        assert_eq!(bytes[17], crate::tcb::types::SIG_ALG_ED25519, "D-27: sig_alg follows the tag");
     }
 
     // ── CanonicalAction::compute_hash() changes with every field ─────────────
@@ -1184,8 +1219,8 @@ mod tcb_tests {
     fn types_action_hash_differs_by_actor() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
-        let action_b = make_action(OTHER, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
+        let action_b = make_action(OTHER, RESOURCE, RIGHT_READ, vec![cap]);
         assert_ne!(action_a.binding_hash, action_b.binding_hash);
     }
 
@@ -1193,7 +1228,7 @@ mod tcb_tests {
     fn types_action_hash_differs_by_resource() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let mut action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
+        let mut action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
         let mut action_b = action_a.clone();
         action_b.resource_hash = OTHER;
         action_b.binding_hash = action_b.compute_hash();
@@ -1205,18 +1240,20 @@ mod tcb_tests {
     fn types_action_hash_differs_by_required_rights() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ | RIGHT_WRITE, EXPIRY, EPOCH);
-        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], MIN_EPOCH);
-        let action_b = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap], MIN_EPOCH);
+        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()]);
+        let action_b = make_action(ACTOR, RESOURCE, RIGHT_WRITE, vec![cap]);
         assert_ne!(action_a.binding_hash, action_b.binding_hash);
     }
 
     #[test]
-    fn types_action_hash_differs_by_min_epoch() {
+    fn types_action_hash_differs_by_version() {
+        // v2 (D2): the action no longer carries min_epoch (it is host state); its version byte is hashed instead.
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap.clone()], 1);
-        let action_b = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], 2);
-        assert_ne!(action_a.binding_hash, action_b.binding_hash);
+        let action_a = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
+        let mut action_b = action_a.clone();
+        action_b.version = PROTOCOL_VERSION + 1;
+        assert_ne!(action_a.binding_hash, action_b.compute_hash());
     }
 
     #[test]
@@ -1224,8 +1261,8 @@ mod tcb_tests {
         let root_sk = random_key();
         let cap_a = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
         let cap_b = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_WRITE, EXPIRY, EPOCH);
-        let action_one = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a.clone()], MIN_EPOCH);
-        let action_two = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a, cap_b], MIN_EPOCH);
+        let action_one = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a.clone()]);
+        let action_two = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap_a, cap_b]);
         assert_ne!(action_one.binding_hash, action_two.binding_hash,
             "different cap counts must produce different hashes (length-prefix prevents extension attacks)");
     }
@@ -1234,7 +1271,7 @@ mod tcb_tests {
     fn types_action_hash_is_deterministic() {
         let root_sk = random_key();
         let cap = make_root_proof(&root_sk, ACTOR, RESOURCE, RIGHT_READ, EXPIRY, EPOCH);
-        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap], MIN_EPOCH);
+        let action = make_action(ACTOR, RESOURCE, RIGHT_READ, vec![cap]);
         assert_eq!(action.compute_hash(), action.compute_hash(), "compute_hash must be deterministic");
     }
 

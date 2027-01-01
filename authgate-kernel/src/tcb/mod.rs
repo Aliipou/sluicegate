@@ -22,11 +22,12 @@
 /// - INV-SUBJECT:      capability.subject_id == action.actor_id
 /// - INV-RESOURCE:     capability.resource_hash == action.resource_hash
 /// - INV-EXPIRY:       capability.expiry >= now
-/// - INV-EPOCH:        capability.epoch >= action.min_epoch (every chain node)
+/// - INV-EPOCH:        capability.epoch >= the host TrustedState min epoch (every chain node; v2, never the action)
+/// - INV-VERSION:      every action, proof, consent and revocation is protocol v2 (else Deny before any other check)
 /// - INV-SIGCHAIN:     every node in the chain has a valid ed25519 signature
 /// - INV-ROOTSIG:      the chain root is verified against the caller-supplied root key
 /// - INV-CANONICAL:    action.binding_hash == H(all other fields) before any processing
-/// - INV-REVOCATION:   only root-signed revocations affect permit/deny decisions
+/// - INV-REVOCATION:   only root-signed v2 revocations held in the host TrustedState affect decisions
 pub mod call_gate;
 pub mod consent;
 pub mod dag;
@@ -38,3 +39,5 @@ mod tests;
 mod hardening_tests;
 #[cfg(test)]
 mod consent_redteam;
+#[cfg(test)]
+mod protocol_v2_tests;

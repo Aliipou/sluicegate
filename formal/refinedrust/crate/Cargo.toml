@@ -1,0 +1,11 @@
+[package]
+name = "sg-dag-rr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# RefinedRust harness for authgate-kernel/src/tcb/dag.rs (status/REFINEDRUST_DAG.md). No dependencies: the crypto
+# crates are stand-ins in src/lib.rs (crypto is assumed, as in the Verus and Aeneas proofs).
+[dependencies]
+
+[workspace]

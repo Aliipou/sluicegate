@@ -93,7 +93,7 @@ run fixture-noidentity-bounded fail "$d" "$SPEC" $M --inv=Safety --length="$LEN"
 mutant nosubset 's/st\.cur\.rights \\subseteq parent\.rights/TRUE/'
 d="$FIX_DIR"
 run fixture-nosubset-bounded fail "$d" "$SPEC" $M --inv=Safety --length="$LEN"
-mutant noexpiry 's/c\.expiry >= now$/TRUE/'
+mutant noexpiry 's/c\.expiry > now$/TRUE/'
 d="$FIX_DIR"
 run fixture-noexpiry-bounded fail "$d" "$SPEC" $M --inv=Safety --length="$LEN"
 mutant noresource 's/c\.resource_hash = action\.resource_hash$/TRUE/'

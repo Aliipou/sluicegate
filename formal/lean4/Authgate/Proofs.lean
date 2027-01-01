@@ -39,9 +39,9 @@ theorem epoch_gate_total
 -- A proof from epoch e < min_epoch is denied without consulting any revocation list.
 -- The caller advances min_epoch to revoke by epoch; no list distribution required.
 theorem stale_epoch_implies_deny
-    (a : CanonicalAction) (cap : CapProof)
-    (h : cap.epoch < a.minEpoch)
-    : ¬ FreshEpoch a cap := by
+    (ts : TrustedState) (cap : CapProof)
+    (h : cap.epoch < ts.minEpoch)
+    : ¬ FreshEpoch ts cap := by
   exact Nat.not_le.mpr h
 
 -- ─── Lemma: Subject binding is a strict equality check ───────────────────────
