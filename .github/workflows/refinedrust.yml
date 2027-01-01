@@ -1,0 +1,190 @@
+# RefinedRust (Iris/Rocq, RustBelt line) on the SHIPPED tcb::dag::validate_chain. HONEST SCOPE: status/REFINEDRUST_DAG.md.
+# Everything is pinned: RefinedRust by commit (which pins Rocq/Iris/stdpp through its opam files and the Rust nightly
+# through rr_frontend/rust-toolchain.toml); the opam switch and the frontend build are cached on that commit.
+name: refinedrust
+
+on:
+  push:
+    branches: [refine/refinedrust-dag, proof/validate-chain-api-v2]
+  pull_request:
+    paths:
+      - authgate-kernel/src/tcb/dag.rs
+      - authgate-kernel/src/tcb/chain_error.rs
+      - authgate-kernel/src/tcb/types.rs
+      - formal/refinedrust/**
+      - .github/workflows/refinedrust.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RR_REPO: https://gitlab.mpi-sws.org/lgaeher/refinedrust-dev.git
+  RR_SHA: 2862b1d8044919d22330a9c8d5778fef85a47936   # main, 2026-11-16
+  OPAMYES: "1"
+  OPAMCONFIRMLEVEL: unsafe-yes
+
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+
+jobs:
+  base:
+    name: refinedrust base (probes, frontend, Rocq)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch RefinedRust at the pinned commit
+        run: |
+          git init -q .rr && cd .rr
+          git remote add origin "$RR_REPO"
+          git fetch -q --depth 1 origin "$RR_SHA"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$RR_SHA"
+          cat rr_frontend/rust-toolchain.toml
+      - name: System packages
+        run: sudo apt-get update -q && sudo apt-get install -y -q opam libgmp-dev pkg-config m4 bubblewrap
+      - name: Cache opam switch (keyed on the RefinedRust commit)
+        uses: actions/cache@v4
+        with:
+          path: ~/.opam
+          key: opam-rr-${{ env.RR_SHA }}-v1
+      - name: Cache frontend build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.rustup
+            .rr/rr_frontend/target
+          key: rrfront-${{ env.RR_SHA }}-v1
+      - name: Install the RefinedRust frontend (pinned nightly from rust-toolchain.toml)
+        run: |
+          if ! command -v cargo-refinedrust >/dev/null; then
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/setup-rust.sh 2>&1 | tail -20
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-frontend.sh 2>&1 | tail -20
+          fi
+          command -v cargo-refinedrust
+      - name: Install Rocq, Iris and the RefinedRust type system + stdlib (opam)
+        run: |
+          set -x
+          [ -d ~/.opam ] && [ -f ~/.opam/config ] || opam init --bare -y --disable-sandboxing
+          opam switch list | grep -q '^\W*refinedrust\b' || \
+            opam switch create refinedrust --packages=ocaml-variants.4.14.2+options,ocaml-option-flambda -y
+          opam switch set refinedrust
+          eval "$(opam env --switch=refinedrust)"
+          # Exact-name check. (`opam list --installed X` prints a "# Packages matching: ... name-match(X)" header
+          # even when X is absent (most likely cause), so the old grep matched: run 51321383707 seemingly skipped the
+          # install and then failed silently on the final grep under pipefail.)
+          installed() { opam list --installed --short --columns=name | grep -qx "$1"; }
+          if ! installed refinedrust-stdlib; then
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/setup-coq.sh 2>&1 | tail -60
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-typesystem.sh 2>&1 | tail -60
+            REFINEDRUST_ROOT=.rr ./.rr/scripts/install-stdlib.sh 2>&1 | tail -60
+          fi
+          for p in rocq-core refinedrust refinedrust-stdlib; do
+            installed "$p" || { echo "::error::opam package $p is not installed after setup"; exit 1; }
+          done
+          opam list --installed --columns=name,version rocq-core rocq-iris refinedrust refinedrust-stdlib | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Spec theory builds (Chain.v, no axioms)
+        working-directory: formal/refinedrust
+        run: |
+          eval "$(opam env --switch=refinedrust)"
+          dune build theories 2>&1 | tail -30
+          echo "Chain.v (validate_chain_spec + non-vacuity examples) builds" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Construct probes (one crate per dag.rs construct; records what the frontend supports)
+        run: |
+          eval "$(opam env --switch=refinedrust)"
+          echo "### RefinedRust construct probes" >> "$GITHUB_STEP_SUMMARY"
+          for f in formal/refinedrust/probes/*.rs; do
+            n=$(basename "$f" .rs); d="$RUNNER_TEMP/probe-$n"; rm -rf "$d"; mkdir -p "$d/src"
+            printf '[package]\nname = "probe_%s"\nversion = "0.0.0"\nedition = "2021"\n[dependencies]\n[workspace]\n' "$n" > "$d/Cargo.toml"
+            printf 'output_dir = "output"\nlib_load_paths = ["%s/.rr/stdlib/"]\n' "$GITHUB_WORKSPACE" > "$d/RefinedRust.toml"
+            { printf '#![feature(register_tool)]\n#![register_tool(rr)]\n#![feature(custom_inner_attributes)]\n#![feature(stmt_expr_attributes)]\n#![allow(unused)]\n#![rr::package("probe-%s")]\n#![rr::include("stdlib")]\n' "$n"; cat "$f"; } > "$d/src/lib.rs"
+            if (cd "$d" && cargo refinedrust > frontend.log 2>&1); then
+              echo "- \`$n\`: frontend OK" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- \`$n\`: frontend REJECTS: $(grep -m2 -E 'error' "$d/frontend.log" | tr '\n' ' ')" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Generate the harness sources (insertion-only annotation of the shipped dag.rs / types.rs)
+        run: python3 formal/refinedrust/annotate.py . | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: RefinedRust frontend on the shipped dag.rs
+        working-directory: formal/refinedrust/crate
+        run: |
+          eval "$(opam env --switch=refinedrust)"
+          if ! cargo refinedrust > frontend.log 2>&1; then
+            echo "### frontend FAILED on dag.rs; first errors:" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -E -A6 '^error' frontend.log | head -80 | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tail -20 frontend.log
+
+      - name: Build the Rocq proofs (generated + proofs)
+        working-directory: formal/refinedrust
+        run: |
+          eval "$(opam env --switch=refinedrust)"
+          dune build 2>&1 | tail -60
+          echo "dune build: OK" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Proof gate (no Admitted / admit / Axiom; assumptions = the 4 Oracle functions + proof_at)
+        run: bash formal/refinedrust/check-proofs.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: refinedrust-base
+          path: |
+            formal/refinedrust/crate/frontend.log
+            formal/refinedrust/crate/output
+            formal/refinedrust/crate/src/tcb
+          if-no-files-found: ignore
+
+  mutants:
+    # Each mutant of dag.rs must make the RefinedRust proof FAIL. Runs only on a clean base (a broken base kills nothing).
+    name: refinedrust mutant ${{ matrix.mutant }}
+    needs: base
+    if: needs.base.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        mutant: [no_expiry, no_delegate, flip_atten, no_epoch, no_leaf_check]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch RefinedRust at the pinned commit
+        run: |
+          git init -q .rr && cd .rr && git remote add origin "$RR_REPO"
+          git fetch -q --depth 1 origin "$RR_SHA" && git checkout -q FETCH_HEAD
+      - name: System packages
+        run: sudo apt-get update -q && sudo apt-get install -y -q opam libgmp-dev pkg-config m4 bubblewrap
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: opam-rr-${{ env.RR_SHA }}-v1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.rustup
+            .rr/rr_frontend/target
+          key: rrfront-${{ env.RR_SHA }}-v1
+          fail-on-cache-miss: true
+      - name: Apply the mutant and annotate
+        run: python3 formal/refinedrust/annotate.py . --mutant "${{ matrix.mutant }}"
+      - name: The proof must FAIL (frontend error does not count as a kill)
+        working-directory: formal/refinedrust
+        run: |
+          eval "$(opam env --switch=refinedrust)"
+          (cd crate && cargo refinedrust > frontend.log 2>&1) || { echo "frontend failed: not a kill"; tail -40 crate/frontend.log; exit 1; }
+          if dune build > dune.log 2>&1 && bash check-proofs.sh > gate.log 2>&1; then
+            echo "MUTANT SURVIVED: ${{ matrix.mutant }}" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          grep -m5 -E 'Error|error' dune.log gate.log | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo "mutant ${{ matrix.mutant }} KILLED (Rocq proof failed)" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,4 @@
+(rocq.theory
+ (name sluicegate.refinedrust)
+ (flags -w -notation-overridden)
+ (theories Stdlib))

@@ -507,9 +507,9 @@ mod tcb_tests {
         child.signature = delegator_sk.sign(&child.signing_message()).to_bytes();
         child.proof_hash = Sha256::digest(child.to_canonical_bytes()).into();
         // Bundle has no parent matching fake_parent_hash
-        let result = validate_chain(&child, &[child.clone()], &root_vk, EPOCH, NOW);
+        let result = validate_chain(&child, &vec![child.clone()], &root_vk, EPOCH, NOW);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("parent proof not found"));
+        assert!(result.unwrap_err().as_str().contains("parent proof not found"));
     }
 
     #[test]
@@ -536,7 +536,7 @@ mod tcb_tests {
 
         let result = validate_chain(all_proofs.last().unwrap(), &all_proofs, &root_vk, EPOCH, NOW);
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("depth limit"));
+        assert!(result.unwrap_err().as_str().contains("depth limit"));
     }
 
     #[test]
