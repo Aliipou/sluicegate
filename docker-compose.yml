@@ -9,7 +9,6 @@ services:
     environment:
       PORT: "8000"
       HOST: "0.0.0.0"
-      AUTHGATE_BACKEND: python
       AUTHGATE_ADMIN_TOKEN: ${AUTHGATE_ADMIN_TOKEN:?set AUTHGATE_ADMIN_TOKEN in .env}
       AUTHGATE_AUDIT_PATH: /data/audit.jsonl
     volumes:

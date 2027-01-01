@@ -1,0 +1,4 @@
+authgate-kernel/target/
+**/target/
+.git/
+**/__pycache__/
