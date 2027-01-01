@@ -2,15 +2,19 @@
 //!
 //! Go, C, Zig, Java (JNA), Node (ffi-napi) — all use the same .so.
 //! No Python runtime required.
+//!
+//! D-20: `freedom_kernel_verify` runs the v2 TCB `CallGate` (via `gate_wire`), not the
+//! legacy claims engine. D-25: exported symbol names equal `include/freedom_kernel.h`
+//! and the Go binding (`freedom_kernel_verify`, `freedom_kernel_pubkey`).
 use std::os::raw::c_char;
 
-use crate::{crypto, engine};
-use crate::wire::{VerificationResultWire, VerifyInput};
+use crate::crypto;
 
 /// Hard input size ceiling — prevents memory exhaustion via crafted payloads.
 const MAX_INPUT_BYTES: usize = 1 << 20; // 1 MB
 
-/// Verify an action against a registry (JSON in → JSON out, canonically signed).
+/// Verify a v2 canonical action through `CallGate` (JSON in → JSON out, signed).
+/// Input/output format: see `gate_wire` and `include/freedom_kernel.h`.
 ///
 /// `input_buf`  — pointer to UTF-8 JSON bytes (NOT required to be NUL-terminated)
 /// `input_len`  — byte length of `input_buf` (must be ≤ FREEDOM_KERNEL_MAX_INPUT)
@@ -25,7 +29,7 @@ const MAX_INPUT_BYTES: usize = 1 << 20; // 1 MB
 /// `input_buf` and `output_buf` must be valid for their respective lengths
 /// for the duration of this call. They must not overlap.
 #[no_mangle]
-pub unsafe extern "C" fn authgate_kernel_verify(
+pub unsafe extern "C" fn freedom_kernel_verify(
     input_buf: *const c_char,
     input_len: usize,
     output_buf: *mut c_char,
@@ -58,21 +62,20 @@ pub unsafe extern "C" fn authgate_kernel_verify(
 
     // 4. Verify — with catch_unwind as last-resort net (primary defense: zero-panic engine).
     //    Note: when compiled with panic = "abort" (release profile), catch_unwind is a no-op.
-    let outcome = std::panic::catch_unwind(|| -> Result<String, String> {
-        let vi: VerifyInput =
-            serde_json::from_str(input).map_err(|e| format!("parse: {e}"))?;
-        let mut r = engine::verify(&vi.registry, &vi.action);
-        attach_signature(&mut r)?;
-        serde_json::to_string(&r).map_err(|e| e.to_string())
-    });
+    let outcome = std::panic::catch_unwind(|| crate::gate_wire::execute_json(input));
 
     match outcome {
         Ok(Ok(json)) => {
+            // A truncated verdict is not a verdict: refuse instead of writing partial JSON.
+            if json.len() >= output_len {
+                write_buf(output_buf, output_len, r#"{"error":"output buffer too small"}"#);
+                return -1;
+            }
             write_buf(output_buf, output_len, &json);
-            json.len() as i32
+            i32::try_from(json.len()).unwrap_or(-1)
         }
         Ok(Err(e)) => {
-            write_buf(output_buf, output_len, &format!(r#"{{"error":"{e}"}}"#));
+            write_buf(output_buf, output_len, &serde_json::json!({ "error": e }).to_string());
             -1
         }
         Err(_) => {
@@ -87,7 +90,7 @@ pub unsafe extern "C" fn authgate_kernel_verify(
 /// # Safety
 /// `out_buf` must be valid and at least `out_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn authgate_kernel_pubkey(out_buf: *mut c_char, out_len: usize) -> i32 {
+pub unsafe extern "C" fn freedom_kernel_pubkey(out_buf: *mut c_char, out_len: usize) -> i32 {
     if out_buf.is_null() {
         return -2;
     }
@@ -96,17 +99,6 @@ pub unsafe extern "C" fn authgate_kernel_pubkey(out_buf: *mut c_char, out_len: u
 }
 
 // ─── internal ────────────────────────────────────────────────────────────────
-
-pub(crate) fn attach_signature(r: &mut VerificationResultWire) -> Result<(), String> {
-    let (sig, vk, kid, ts, nonce) =
-        crypto::sign_canonical(&r.action_id, r.permitted, &r.violations);
-    r.signature   = Some(sig);
-    r.signing_key = Some(vk);
-    r.key_id      = Some(kid);
-    r.timestamp   = Some(ts);
-    r.nonce       = Some(nonce);
-    Ok(())
-}
 
 fn write_buf(buf: *mut c_char, len: usize, s: &str) {
     if len == 0 { return; }
